@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Boundary Engine</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="engine.js"></script>
+  <script defer src="formulas.js"></script>
+  <script defer src="presets.js"></script>
+  <script defer src="fronts.js"></script>
+  <script defer src="nonlinear.js"></script>
+  <script defer src="views.js"></script>
+  <script defer src="plot3d.js"></script>
+  <script defer src="app.js"></script>
+  <script defer src="library.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div>
+      <h1>Boundary Engine</h1>
+      <p>Planar differential inclusions with bounded additive noise</p>
+    </div>
+    <div class="equation" aria-label="x dot belongs to f of t and x plus rho times the closed unit ball">
+      ẋ ∈ f(t, x) + ρ B̄₁(0)
+    </div>
+  </header>
+
+  <nav class="tabs" aria-label="Workspace">
+    <a id="plot-tab" href="#plot" aria-current="page">Boundary plots</a>
+    <a id="systems-tab" href="#systems">Add system</a>
+  </nav>
+
+  <main id="plot-screen">
+    <form id="controls" class="controls" novalidate>
+      <h2>System</h2>
+      <label class="field">Model
+        <select id="model">
+          <option value="example">Example 4.13</option>
+          <option value="constant">Constant matrix</option>
+          <option value="radial">Radial normal form</option>
+          <optgroup id="autonomous-presets" label="Autonomous nonlinear"></optgroup>
+          <optgroup id="periodic-presets" label="Nonautonomous nonlinear"></optgroup>
+          <optgroup id="loaded-group" label="Loaded from library" hidden></optgroup>
+        </select>
+      </label>
+
+      <fieldset id="preset-details" hidden>
+        <legend>Drift equations</legend>
+        <div class="preset-equations"><code id="preset-dx1"></code><code id="preset-dx2"></code></div>
+        <p id="preset-description" class="model-formula"></p>
+        <label class="field">Dynamics to display
+          <select id="catalog-direction">
+            <option value="forward">Forward · inflated attractor</option>
+            <option value="both">Forward and time-reversed</option>
+            <option value="reverse">Time-reversed · inflated repeller</option>
+          </select>
+        </label>
+      </fieldset>
+
+      <fieldset id="example-fields">
+        <legend>Observation time</legend>
+        <label class="field"><span class="sr-only">Observation time t</span>
+          <input id="time" type="number" step="any" value="20">
+        </label>
+        <div id="published-times" class="shortcuts" aria-label="Published sections">
+          <button type="button" data-time="-20">A · −20</button>
+          <button type="button" data-time="0">B · 0</button>
+          <button type="button" data-time="20">C · 20</button>
+        </div>
+      </fieldset>
+
+      <fieldset id="matrix-fields" hidden>
+        <legend>Coefficient matrix L</legend>
+        <div class="matrix">
+          <input id="m11" aria-label="Matrix row 1 column 1" type="text" inputmode="decimal" value="-1" spellcheck="false">
+          <input id="m12" aria-label="Matrix row 1 column 2" type="text" inputmode="decimal" value="3" spellcheck="false">
+          <input id="m21" aria-label="Matrix row 2 column 1" type="text" inputmode="decimal" value="0" spellcheck="false">
+          <input id="m22" aria-label="Matrix row 2 column 2" type="text" inputmode="decimal" value="-2" spellcheck="false">
+        </div>
+      </fieldset>
+
+      <fieldset id="radial-fields" hidden>
+        <legend>Saddle-node of cycles</legend>
+        <p class="model-formula">f(x) = [μ − (‖x‖² − 1)²]x + ωJx</p>
+        <label class="field">Bifurcation parameter μ
+          <input id="mu" type="number" step="any" value="0.6">
+        </label>
+        <label class="field">Angular velocity ω
+          <input id="omega" type="number" step="any" value="1">
+        </label>
+        <div class="shortcuts" aria-label="Radial presets">
+          <button type="button" data-mu="0.6">Annulus</button>
+          <button type="button" data-mu="0.1">Disk only</button>
+        </div>
+        <button type="button" class="radial-reversed-preset" data-mu="0.3" data-rho="0.1" data-reversed>Reversed annulus preset</button>
+        <label class="checkbox-field"><input id="show-reversed" type="checkbox" disabled> Show reversed boundary</label>
+      </fieldset>
+
+      <label class="field">Noise radius ρ
+        <input id="rho" type="number" step="any" value="1">
+      </label>
+      <label class="field slider-field">Noise radius slider
+        <input id="rho-slider" type="range" min="-3" max="1" step="any" value="0">
+      </label>
+      <label class="field" id="history-field">History length H
+        <input id="history" type="number" step="any" value="10">
+      </label>
+      <fieldset id="interval-fields" hidden>
+        <legend>Time interval</legend>
+        <div class="interval">
+          <label class="field">Start <input id="time-start" type="number" step="any" value="-20"></label>
+          <label class="field">End <input id="time-end" type="number" step="any" value="20"></label>
+        </div>
+        <label class="field slider-field time-resolution">Time resolution
+          <input id="time-resolution" type="range" aria-describedby="resolution-details">
+        </label>
+        <output id="resolution-details" class="resolution-details" for="time-resolution time-start time-end"></output>
+      </fieldset>
+      <div id="compare-controls" class="shortcuts compare-controls" hidden>
+        <button id="pin" type="button" disabled>Pin current</button>
+        <button id="unpin" type="button" disabled>Clear pin</button>
+      </div>
+    </form>
+
+    <section class="view" aria-labelledby="plot-title">
+      <div class="view-heading">
+        <h2 id="plot-title">Attractor section</h2>
+        <div class="view-tools">
+          <output id="status" role="status"></output>
+          <div class="view-toggle" aria-label="Plot dimension" role="group">
+            <button type="button" data-view="2d" aria-pressed="true">2D</button>
+            <button type="button" data-view="3d" aria-pressed="false">3D</button>
+          </div>
+        </div>
+      </div>
+      <p id="subtitle" class="subtitle"></p>
+      <label class="checkbox-field reference-control">
+        <input id="show-deterministic" type="checkbox" checked aria-controls="chart legend"> Show deterministic sets (ρ = 0)
+      </label>
+      <div class="plot" id="plot-frame" data-view="2d">
+        <canvas id="chart" role="img" aria-label="Attractor boundary in the x₁, x₂ plane" aria-describedby="subtitle"></canvas>
+      </div>
+      <div class="camera-controls" id="camera-controls" hidden>
+        <p id="camera-help">Drag or use the arrow keys to rotate.</p>
+        <button id="reset-camera" type="button">Reset rotation</button>
+      </div>
+      <div id="legend" class="legend"></div>
+      <p id="explanation" class="explanation"></p>
+      <dl id="diagnostics" class="diagnostics"></dl>
+    </section>
+  </main>
+  <main id="systems-screen" class="system-library" hidden>
+    <form class="controls" id="system-editor" novalidate>
+      <h2>Add system</h2>
+      <label class="field">System name
+        <input id="system-name" maxlength="80" autocomplete="off" placeholder="Rotating contraction">
+      </label>
+      <label class="field">ẋ₁
+        <textarea id="dx1" maxlength="512" rows="2" spellcheck="false" placeholder="-2*x1 + x2"></textarea>
+      </label>
+      <label class="field">ẋ₂
+        <textarea id="dx2" maxlength="512" rows="2" spellcheck="false" placeholder="-x1 - 2*x2"></textarea>
+      </label>
+      <details class="formula-help">
+        <summary>Formula syntax</summary>
+        <p>Use <code>x1</code>, <code>x2</code> and <code>t</code>, with explicit multiplication. For example, <code>-2*x1 + x2</code> or <code>-x1 + sin(t)*x2</code>.</p>
+        <p>Supports decimals, scientific notation, <code>pi</code>, <code>e</code>, parentheses, <code>+ - * / ^</code>, MATLAB-style <code>.* ./ .^</code>, and common one-argument functions listed in the methods.</p>
+      </details>
+      <button id="save-system" class="primary" type="submit">Save system</button>
+      <p class="form-message" id="save-message" role="status"></p>
+    </form>
+
+    <section class="view" aria-labelledby="library-title">
+      <h2 id="library-title">Saved systems</h2>
+      <p id="library-message" class="subtitle" role="status"></p>
+      <ul id="system-list" class="system-list"></ul>
+    </section>
+  </main>
+  <footer>
+    <a href="README.md">Methods and reproducibility</a>
+    <a id="manuscript-link" href="../build/main2.1/main2.1.pdf">Manuscript §4</a>
+  </footer>
+</body>
+</html>
