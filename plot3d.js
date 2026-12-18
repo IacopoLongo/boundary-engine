@@ -4,9 +4,9 @@ const DEFAULT_CAMERA = Object.freeze({ yaw: -0.67, elevation: 0.41, roll: -Math.
 
 function catalogLayers(section, direction) {
   const layers = direction === "reverse" ? [] : section.groups.map((group, i) =>
-    ({ group, color: i === 0 ? "#136951" : "#985316" }));
+    ({ group, layer: i, color: i === 0 ? "#136951" : "#985316" }));
   if (direction !== "forward" && section.reverse.rings?.length)
-    layers.push({ group: section.reverse, color: "#265bb2" });
+    layers.push({ group: section.reverse, layer: -1, color: "#265bb2" });
   return layers;
 }
 
@@ -42,8 +42,8 @@ function drawZeroNoise(ctx, result, section, direction, project, markerRadius) {
   ctx.restore();
 }
 
-function drawSurface(ctx, width, height, result, camera, numberText, showReversed, direction, showDeterministic) {
-  const { slices, start, end, reversedRings } = result.surface;
+function drawSurface(ctx, width, height, result, camera, numberText, { showReversed, direction, showDeterministic, showLines }) {
+  const { slices, start, end, reversedRings, spans } = result.surface;
   const forwardLayers = slices[0].rings.length;
   const scale = Math.min(width * 0.23, height * 0.25);
   const halfTime = Math.min(2.25, width / (2 * scale) - 1.05);
@@ -97,68 +97,58 @@ function drawSurface(ctx, width, height, result, camera, numberText, showReverse
   line([-1.06, 0, -halfTime], [1.13, 0, -halfTime]);
   line([0, -1.06, -halfTime], [0, 1.13, -halfTime]);
 
-  function drawCatalogue() {
-    const zAt = t => halfTime * (2 * (t - start) / (end - start) - 1);
-    const at = (point, z) => project(point[0] / result.radius, point[1] / result.radius, z);
-    for (const slice of slices) {
-      const z = zAt(slice.time);
-      for (const { group, color } of catalogLayers(slice, direction)) {
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1.3;
-        for (const ring of group.rings) {
-          path(ring.map(pt => at(pt, z)), true);
-          ctx.stroke();
-          if (!result.surface.evolving && slice === slices[0]) {
-            const stride = Math.max(1, Math.floor(ring.length / 16));
-            ctx.save();
-            ctx.globalAlpha = 0.4;
-            for (let j = 0; j < ring.length; j += stride) {
-              path([at(ring[j], z), at(ring[j], halfTime)]);
-              ctx.stroke();
-            }
-            ctx.restore();
-          }
-        }
-      }
+  const z = slices.map(slice => halfTime * (2 * (slice.time - start) / (end - start) - 1));
+  const at = ([x, y], k) => project(x / result.radius, y / result.radius, z[k]);
+  const panels = [];
+  const sectionStride = Math.max(1, Math.ceil((slices.length - 1) / 10));
+  const visible = layer => layer === -1 ? direction !== "forward" : direction !== "reverse";
+
+  function addStrip(earlier, later, k, layer) {
+    const before = earlier.map(pt => at(pt, k - 1));
+    const after = later.map(pt => at(pt, k));
+    for (let j = 0; j < after.length; j++) {
+      const next = (j + 1) % after.length;
+      const vertices = [before[j], before[next], after[next], after[j]];
+      const depth = vertices.reduce((sum, vertex) => sum + vertex[2], 0);
+      panels.push({ vertices, depth, layer, k, longitude: j % 8 === 0 });
     }
   }
 
-  function drawMesh() {
-    const projected = slices.map(({ time, rings }) => {
-      const z = halfTime * (2 * (time - start) / (end - start) - 1);
-      const displayed = showReversed ? [...rings, ...reversedRings] : rings;
-      return displayed.map(ring => ring.map(([x, y]) => project(x / result.radius, y / result.radius, z)));
-    });
-    const panels = [];
-    for (let k = 1; k < projected.length; k++) {
-      for (const [layer, ring] of projected[k].entries()) {
-        const earlier = projected[k - 1][layer];
-        for (let j = 0; j < ring.length; j++) {
-          const next = (j + 1) % ring.length;
-          const vertices = [earlier[j], earlier[next], ring[next], ring[j]];
-          const depth = vertices.reduce((sum, vertex) => sum + vertex[2], 0);
-          const ringLine = k === projected.length - 1 || k % 5 === 0;
-          panels.push({ vertices, depth, layer, ringLine, first: k === 1, longitude: j % 5 === 0 });
-        }
+  for (let k = 1; k < slices.length; k++) {
+    if (spans) {
+      for (const { earlier, later, layer } of spans[k - 1].strips) {
+        if (visible(layer)) addStrip(earlier, later, k, layer);
       }
+    } else {
+      for (let i = 0; i < forwardLayers; i++) addStrip(slices[k - 1].rings[i], slices[k].rings[i], k, i);
+      if (showReversed) for (const ring of reversedRings) addStrip(ring, ring, k, -1);
     }
-    panels.sort((a, b) => a.depth - b.depth);
-    ctx.lineWidth = 0.85;
-    for (const { vertices, layer, ringLine, first, longitude } of panels) {
-      if (layer >= forwardLayers) {
-        ctx.fillStyle = "#487cc82c";
-        ctx.strokeStyle = "#265bb2ce";
-      } else {
-        ctx.fillStyle = layer === 0 ? "#52a88832" : "#c2762f33";
-        ctx.strokeStyle = layer === 0 ? "#1369519a" : "#985316af";
-      }
-      path(vertices, true);
-      ctx.fill();
-      if (ringLine) {
+  }
+  panels.sort((a, b) => a.depth - b.depth);
+  const palettes = [
+    { rgb: [45, 145, 114], stroke: "#1369519a" },
+    { rgb: [186, 117, 59], stroke: "#985316af" },
+    { rgb: [50, 106, 197], stroke: "#265bb2ce" },
+  ];
+  ctx.lineWidth = 0.85;
+  for (const { vertices, layer, k, longitude } of panels) {
+    const { rgb, stroke } = palettes[layer === -1 ? 2 : layer === 0 ? 0 : 1];
+    const [a, b, , d] = vertices;
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = (b[2] - a[2]) * scale;
+    const vx = d[0] - a[0], vy = d[1] - a[1], vz = (d[2] - a[2]) * scale;
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const length = Math.hypot(nx, ny, nz) || 1;
+    const shade = 0.68 + 0.35 * Math.abs((0.3 * nx - 0.5 * ny + 0.8 * nz) / length);
+    ctx.fillStyle = `rgba(${rgb.map(value => Math.round(value * shade)).join(",")},0.335)`;
+    path(vertices, true);
+    ctx.fill();
+    if (showLines) {
+      ctx.strokeStyle = stroke;
+      if (k === slices.length - 1 || k % sectionStride === 0) {
         path([vertices[2], vertices[3]]);
         ctx.stroke();
       }
-      if (first) {
+      if (k === 1) {
         path([vertices[0], vertices[1]]);
         ctx.stroke();
       }
@@ -169,13 +159,22 @@ function drawSurface(ctx, width, height, result, camera, numberText, showReverse
     }
 
   }
-  if (result.nonlinear) drawCatalogue();
-  else drawMesh();
+  // Keep the measured contours visible at breaks in the interpolation.
+  if (showLines && spans) {
+    for (const [k, slice] of slices.entries()) {
+      for (const { group, layer, color } of catalogLayers(slice, direction)) {
+        if (!spans[k - 1]?.gaps.includes(layer) && !spans[k]?.gaps.includes(layer)) continue;
+        ctx.strokeStyle = color;
+        for (const ring of group.rings) {
+          path(ring.map(pt => at(pt, k)), true);
+          ctx.stroke();
+        }
+      }
+    }
+  }
   if (showDeterministic) {
-    for (const slice of slices) {
-      const z = halfTime * (2 * (slice.time - start) / (end - start) - 1);
-      drawZeroNoise(ctx, result, slice, direction,
-        ([x, y]) => project(x / result.radius, y / result.radius, z), 2.2);
+    for (const [k, slice] of slices.entries()) {
+      drawZeroNoise(ctx, result, slice, direction, pt => at(pt, k), 2.2);
     }
   }
 

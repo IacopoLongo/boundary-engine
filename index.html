@@ -135,9 +135,14 @@
         </div>
       </div>
       <p id="subtitle" class="subtitle"></p>
-      <label class="checkbox-field reference-control">
-        <input id="show-deterministic" type="checkbox" checked aria-controls="chart legend"> Show deterministic sets (ρ = 0)
-      </label>
+      <div class="plot-overlays">
+        <label class="checkbox-field">
+          <input id="show-deterministic" type="checkbox" checked aria-controls="chart legend"> Show deterministic sets (ρ = 0)
+        </label>
+        <label id="boundary-lines-control" class="checkbox-field" hidden>
+          <input id="show-boundary-lines" type="checkbox" aria-controls="chart"> Show boundary lines
+        </label>
+      </div>
       <div class="plot" id="plot-frame" data-view="2d">
         <canvas id="chart" role="img" aria-label="Attractor boundary in the x₁, x₂ plane" aria-describedby="subtitle"></canvas>
       </div>

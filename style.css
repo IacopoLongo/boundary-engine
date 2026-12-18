@@ -63,7 +63,7 @@ legend { padding: 0; margin-bottom: .35rem; }
 .resolution-details { display: block; color: var(--muted); font-size: .8rem; }
 .radial-reversed-preset { width: 100%; margin-top: .35rem; }
 .checkbox-field { display: flex; align-items: center; gap: .38rem; font-size: .85rem; margin-top: .55rem; }
-.reference-control { margin-bottom: .65rem; }
+.plot-overlays { display: flex; flex-wrap: wrap; gap: 0 1.15rem; margin-bottom: .65rem; }
 .checkbox-field input { width: auto; margin: 0; accent-color: #265bb2; }
 .checkbox-field:has(:disabled) { color: var(--muted); }
 .model-formula { margin: 0 0 .7rem; font: .9rem Georgia, serif; color: var(--muted); }

@@ -152,8 +152,8 @@ async function verifyLiveView(page) {
   await input("#rho", "1");
   await click('button[data-view="3d"]');
   await status("certified");
-  assert.deepEqual(await evaluate("[result.surface.start, result.surface.end, result.surface.slices.length]"), [-20, 20, 21]);
-  assert.match(await text("#resolution-details"), /21 sections.*Δt = 2 time units/);
+  assert.deepEqual(await evaluate("[result.surface.start, result.surface.end, result.surface.slices.length, result.surface.spacing]"), [-20, 20, 59, 40 / 58]);
+  assert.match(await text("#resolution-details"), /59 sections.*Δt = 0\.68966 time units/);
   const defaultStep = await evaluate("result.step");
   const axisLabels = () => evaluate(`(() => {
     const labels = {};
@@ -274,7 +274,7 @@ async function verifyLiveView(page) {
   await input("#m11", "-1");
   await status("certified");
   console.log("PASS live keyboard slider and exact input, time/history/matrix/radial edits, stale-plot handling, 2D pin, 3D surfaces, drag/keyboard rotation without recomputing");
-  console.log("PASS 9/21/101 live sections and worker cancellation, constant geometry, and 2D/3D reversed overlay, noise threshold and equilibrium-circle status");
+  console.log("PASS 9/59/101 live sections and worker cancellation, constant geometry, and 2D/3D reversed overlay, noise threshold and equilibrium-circle status");
 }
 
 async function verifyReversedNoiseDrag(page) {
@@ -415,6 +415,40 @@ async function verifyPresetCatalog(page) {
   await input("#time-resolution", "9");
   await status("certified");
   assert.equal(await evaluate("result.surface.slices.length"), 9);
+  assert.equal(await evaluate("result.surface.spans.every(span => span.gaps.length === 0 && span.strips.length === 5)"), true);
+  const meshStats = () => evaluate(`(() => {
+    let faces = 0, lines = 0;
+    const opacities = new Set();
+    const fill = ctx.fill, stroke = ctx.stroke;
+    ctx.fill = function (...args) {
+      if (this.fillStyle.startsWith("rgba(")) {
+        faces++;
+        opacities.add(Number(this.fillStyle.split(",").at(-1).slice(0, -1)));
+      }
+      return fill.apply(this, args);
+    };
+    ctx.stroke = function (...args) {
+      if (this.strokeStyle.startsWith("rgba(")) lines++;
+      return stroke.apply(this, args);
+    };
+    try { draw(); } finally { delete ctx.fill; delete ctx.stroke; }
+    return { faces, lines, revision, opacities: [...opacities] };
+  })()`);
+  assert.ok(await visible("#show-boundary-lines"));
+  const unlined = await meshStats();
+  assert.equal(unlined.faces, 8 * 5 * 72);
+  assert.equal(unlined.lines, 0);
+  assert.equal(unlined.opacities.length, 1);
+  assert.ok(Math.abs(unlined.opacities[0] - 0.335) < 1 / 255);
+  const unlinedImage = await evaluate("chart.toDataURL()");
+  await click("#show-boundary-lines");
+  const lined = await meshStats();
+  assert.equal(lined.faces, unlined.faces);
+  assert.ok(lined.lines > 0);
+  assert.equal(lined.revision, unlined.revision);
+  assert.notEqual(await evaluate("chart.toDataURL()"), unlinedImage);
+  await click("#show-boundary-lines");
+  assert.equal(await evaluate("chart.toDataURL()"), unlinedImage);
   const overlay = await evaluate("chart.toDataURL()");
   await input("#catalog-direction", "reverse");
   assert.notEqual(await evaluate("chart.toDataURL()"), overlay);
@@ -432,7 +466,8 @@ async function verifyPresetCatalog(page) {
   assert.match(await text("#legend"), /Reversed boundary/);
   await click('button[data-view="2d"]');
   await status("estimated");
-  console.log("PASS all 12 catalogue presets, two wells, forward/reversed/overlay rendering, nonperiodic time controls, unavailable reversal and restoration, time-dependent 3D sections");
+  assert.equal(await visible("#show-boundary-lines"), false);
+  console.log("PASS catalogue presets, nonperiodic time controls, connected forward/reversed 3D surfaces, and boundary lines toggle without recomputation");
 }
 
 async function verifySharedSite(page) {

@@ -244,6 +244,6 @@
           : "The front starts at the positive coexistence equilibrium." };
   }
 
-  Object.assign(exports, { fronts, circle, offset, flow });
+  Object.assign(exports, { fronts, circle, offset, flow, resample });
 })(typeof module === "object" ? module.exports : (globalThis.BoundaryFronts = {}));
 

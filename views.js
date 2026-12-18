@@ -1,8 +1,85 @@
-(function (exports, engine, catalog, nonlinear) {
+(function (exports, engine, catalog, nonlinear, geometry) {
   "use strict";
 
-  const TIME_RESOLUTION = Object.freeze({ min: 9, max: 101, initial: 21, step: 2 });
+  const TIME_RESOLUTION = Object.freeze({ min: 9, max: 101, initial: 59, step: 2 });
   const circlePoints = 60;
+  const meshPoints = 72;
+
+  function contains(loop, [x, y]) {
+    let inside = false;
+    for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
+      const [ax, ay] = loop[j], [bx, by] = loop[i];
+      if ((ay > y) !== (by > y) && x < ax + (y - ay) * (bx - ax) / (by - ay)) inside = !inside;
+    }
+    return inside;
+  }
+
+  function meshContours(rings) {
+    return rings.map(ring => {
+      const [ox, oy] = ring[0];
+      let area = 0;
+      let left = Infinity, bottom = Infinity, right = -Infinity, top = -Infinity;
+      for (let i = 0; i < ring.length; i++) {
+        const [x, y] = ring[i], [u, v] = ring[(i + 1) % ring.length];
+        area += (x - ox) * (v - oy) - (y - oy) * (u - ox);
+        left = Math.min(left, x); right = Math.max(right, x);
+        bottom = Math.min(bottom, y); top = Math.max(top, y);
+      }
+      const depth = rings.filter(other => other !== ring && contains(other, ring[0])).length;
+      return {
+        depth, left, bottom, right, top,
+        points: geometry.resample(area < 0 ? [...ring].reverse() : ring, meshPoints),
+      };
+    });
+  }
+
+  function alignRing(earlier, later) {
+    let bestOffset = 0, best = Infinity;
+    for (let offset = 0; offset < meshPoints; offset++) {
+      let cost = 0;
+      for (let i = 0; i < meshPoints; i++) {
+        const [x, y] = earlier[i], [u, v] = later[(i + offset) % meshPoints];
+        cost += (x - u) ** 2 + (y - v) ** 2;
+      }
+      if (cost < best) {
+        best = cost;
+        bestOffset = offset;
+      }
+    }
+    return later.slice(bestOffset).concat(later.slice(0, bestOffset));
+  }
+
+  function catalogueMesh(slices) {
+    const contours = slices.map(slice => new Map([
+      ...slice.groups.map((group, i) => [i, meshContours(group.rings)]),
+      [-1, meshContours(slice.reverse.rings ?? [])],
+    ]));
+    const spans = [];
+    for (let k = 1; k < contours.length; k++) {
+      const strips = [];
+      const gaps = [];
+      for (const [layer, previous] of contours[k - 1]) {
+        const next = contours[k].get(layer) ?? [];
+        // A single contour at each nesting depth can translate without overlapping its old location.
+        const match = (a, b) => a.depth === b.depth &&
+          ((previous.filter(c => c.depth === a.depth).length === 1 && next.filter(c => c.depth === b.depth).length === 1) ||
+          (a.left < b.right && b.left < a.right && a.bottom < b.top && b.bottom < a.top));
+        let matched = 0;
+        for (const a of previous) {
+          const candidates = next.filter(b => match(a, b));
+          if (candidates.length !== 1 || previous.filter(c => match(c, candidates[0])).length !== 1) continue;
+          strips.push({ layer, earlier: a.points, later: alignRing(a.points, candidates[0].points) });
+          matched++;
+        }
+        if (matched < Math.max(previous.length, next.length)) gaps.push(layer);
+      }
+      for (const [layer, next] of contours[k]) {
+        if (next.length && !contours[k - 1].has(layer)) gaps.push(layer);
+      }
+      spans.push({ strips, gaps });
+    }
+    return spans;
+  }
 
   function section(options, time = options.time) {
     if (options.model === "radial") return engine.solveRadial(options);
@@ -84,7 +161,8 @@
     // equal spatial angles displays that cylinder without twisting its mesh.
     if (preset) {
       const available = slices.filter(slice => slice.reverse.rings?.length).length;
-      return { ...result, radius, forwardRadius, reverseRadius, surface: { slices, start, end, evolving, spacing, available } };
+      return { ...result, radius, forwardRadius, reverseRadius,
+        surface: { slices, start, end, evolving, spacing, available, spans: catalogueMesh(slices) } };
     }
     const reversedRings = result.reverse?.status === "certified"
       ? ["outer", "inner"].map(boundary => Array.from({ length: circlePoints }, (_, i) =>
@@ -100,4 +178,5 @@
 })(typeof module === "object" ? module.exports : (globalThis.BoundaryViews = {}),
   typeof module === "object" ? require("./engine.js") : globalThis.BoundaryEngine,
   typeof module === "object" ? require("./presets.js") : globalThis.BoundaryPresets,
-  typeof module === "object" ? require("./nonlinear.js") : globalThis.BoundaryNonlinear);
+  typeof module === "object" ? require("./nonlinear.js") : globalThis.BoundaryNonlinear,
+  typeof module === "object" ? require("./fronts.js") : globalThis.BoundaryFronts);

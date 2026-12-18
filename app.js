@@ -20,6 +20,7 @@ Object.assign(timeResolution, { min: resolutionLimits.min, max: resolutionLimits
   step: resolutionLimits.step, value: resolutionLimits.initial });
 const reversedToggle = byId("show-reversed");
 const deterministicToggle = byId("show-deterministic");
+const boundaryLinesToggle = byId("show-boundary-lines");
 let activeModel = model.value;
 let view = "2d";
 let result;
@@ -99,7 +100,8 @@ function draw() {
   }
   if (result.surface) {
     drawSurface(ctx, width, height, result.nonlinear ? { ...result, radius: catalogRadius } : result,
-      camera, numberText, showReversedBoundary(), direction, deterministicToggle.checked);
+      camera, numberText, { showReversed: showReversedBoundary(), direction,
+        showDeterministic: deterministicToggle.checked, showLines: boundaryLinesToggle.checked });
     return;
   }
 
@@ -269,8 +271,14 @@ function showNonlinearSection(preset) {
     } else parts.push(result.reverse.explanation);
   }
   if (result.status === "estimated" && (showForward || count)) parts.push("Finite-history reachable sections. Increasing H tests sensitivity to initialization.");
+  if (sweep) {
+    parts.push("The surface interpolates between sampled time sections.");
+    if (sweep.spans.some(span => span.gaps.some(layer => layer === -1 ? showBack : showForward))) {
+      parts.push("Gaps mark missing sections or ambiguous contour matches. Increasing time resolution can help resolve them.");
+    }
+  }
   byId("explanation").textContent = parts.join(" ");
-  chart.setAttribute("aria-label", preset.name + (sweep ? ", boundary sections through physical time" : ", boundary section in the phase plane") + ", " + direction);
+  chart.setAttribute("aria-label", preset.name + (sweep ? ", boundary surfaces through physical time" : ", boundary section in the phase plane") + ", " + direction);
   facts([["Noise radius ρ", numberText(result.rho)],
     ...(result.history ? [["History H", numberText(result.history)]] : []),
     ...(result.resolution ? [["Offset grid", result.resolution + " cells across the padded front"]] : []),
@@ -386,7 +394,7 @@ function render() {
     subtitle.push(`${radial && showReversedBoundary() ? "t, s" : "t"} ∈ [${numberText(input.start)}, ${numberText(input.end)}]`);
   }
   byId("subtitle").textContent = subtitle.join(" · ");
-  byId("plot-title").textContent = preset ? (byId("catalog-direction").value === "reverse" ? "Inflated repeller" : "Nonlinear boundary sections") : radial ? "Radial trapping geometry" : sweep ? "Attractor through time" : "Attractor section";
+  byId("plot-title").textContent = preset ? (byId("catalog-direction").value === "reverse" ? "Inflated repeller" : sweep ? "Nonlinear boundary surfaces" : "Nonlinear boundary sections") : radial ? "Radial trapping geometry" : sweep ? "Attractor through time" : "Attractor section";
   byId("pin").disabled = !plotted;
   byId("unpin").disabled = pinned === null;
   byId("reset-camera").disabled = !plotted;
@@ -409,6 +417,7 @@ function render() {
 }
 
 deterministicToggle.addEventListener("input", render);
+boundaryLinesToggle.addEventListener("input", draw);
 
 function schedule(delay = 145) {
   clearTimeout(timer);
@@ -495,6 +504,7 @@ function syncControls() {
   byId("interval-fields").hidden = !sweep;
   timeResolution.disabled = activeModel !== "example" && !preset?.timeDependent;
   byId("camera-controls").hidden = !sweep;
+  byId("boundary-lines-control").hidden = !sweep;
   byId("plot-frame").dataset.view = view;
   chart.setAttribute("aria-describedby", sweep ? "subtitle camera-help" : "subtitle");
 }

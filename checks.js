@@ -351,7 +351,7 @@ async function checkCustomAndSurfaces() {
   assert.equal(await solvePlot({ ...timeOptions, sections: TIME_RESOLUTION.max }, () => ++checks === 1), null);
   assert.equal((await solvePlot({ ...timeOptions, sections: 102 })).status, "invalid");
   assert.equal((await solvePlot({ model: "example", view: "3d", start: 5, end: 3 })).status, "invalid");
-  console.log("PASS 9/21/101-section sweeps match all three 2D references, cancellation, bounded resolution and forward/reversed cylinder radii");
+  console.log("PASS 9/59/101-section sweeps match all three 2D references, cancellation, bounded resolution and forward/reversed cylinder radii");
 }
 
 checkCustomAndSurfaces().then(checkPresetCatalog).catch(error => {
