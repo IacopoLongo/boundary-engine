@@ -1,0 +1,73 @@
+name: Review shared system submissions
+
+on:
+  issues:
+    types: [opened, edited, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    if: github.event.issue.title == 'Boundary Engine system submission'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Validate the formula pair and check for duplicates
+        id: validate
+        run: node .github/scripts/validate-system-submission.js
+
+      - name: Open a library pull request
+        if: steps.validate.outputs.status == 'eligible'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+          BRANCH: ${{ steps.validate.outputs.branch }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          existing=$(gh pr list --state open --head "$BRANCH" --base "$BASE" --json url --jq '.[0].url // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$ISSUE" --body "An equivalent system is already awaiting review in $existing."
+            exit 0
+          fi
+
+          branch_ref=$(git ls-remote --heads origin "refs/heads/$BRANCH")
+          if [ -z "$branch_ref" ]; then
+            git switch -c "$BRANCH"
+            git add shared-systems.json
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Add certified system from issue #$ISSUE"
+            if ! git push origin "HEAD:refs/heads/$BRANCH"; then
+              branch_ref=$(git ls-remote --heads origin "refs/heads/$BRANCH")
+              [ -n "$branch_ref" ] || exit 1
+            fi
+          fi
+
+          if ! gh pr create --base "$BASE" --head "$BRANCH" --title "Add certified system from issue #$ISSUE" \
+            --body "$(printf 'The exact matrix passed the stability and duplicate checks. Review the catalogue entry before merging.\n\nCloses #%s\n' "$ISSUE")"; then
+            existing=$(gh pr list --state open --head "$BRANCH" --base "$BASE" --json url --jq '.[0].url // empty')
+            [ -n "$existing" ] || exit 1
+            gh issue comment "$ISSUE" --body "An equivalent system is already awaiting review in $existing."
+          fi
+
+      - name: Report an ineligible submission
+        if: steps.validate.outputs.status != 'eligible'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+          STATUS: ${{ steps.validate.outputs.status }}
+        run: |
+          case "$STATUS" in
+            duplicate) message="An equivalent matrix already exists in the shared library." ;;
+            excluded) message="This matrix fails the strict stability test for the bounded-noise inclusion." ;;
+            unsupported|uncertain) message="The engine could not certify this formula pair for sharing." ;;
+            *) message="The submission could not be read. Use Submit on GitHub in the engine to generate the required JSON block." ;;
+          esac
+          gh issue comment "$ISSUE" --body "$message"

@@ -16,8 +16,9 @@ const assets = new Map([
   ["/index.html", ["index.html", "text/html; charset=utf-8"]],
   ["/style.css", ["style.css", "text/css; charset=utf-8"]],
   ["/README.md", ["README.md", "text/plain; charset=utf-8"]],
+  ["/shared-systems.json", ["shared-systems.json", "application/json; charset=utf-8"]],
   ["/build/main2.1/main2.1.pdf", ["../build/main2.1/main2.1.pdf", "application/pdf"]],
-  ...["app", "engine", "formulas", "library", "presets", "fronts", "nonlinear", "views", "plot3d", "worker"].map(name =>
+  ...["app", "engine", "formulas", "library", "shared-systems", "presets", "fronts", "nonlinear", "views", "plot3d", "worker"].map(name =>
     [`/${name}.js`, [`${name}.js`, "text/javascript; charset=utf-8"]]),
 ]);
 
@@ -27,7 +28,7 @@ function respond(res, status, body, type = "application/json; charset=utf-8") {
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
   });
-  res.end(type.startsWith("application/json") ? JSON.stringify(body) : body);
+  res.end(type.startsWith("application/json") && !Buffer.isBuffer(body) ? JSON.stringify(body) : body);
 }
 
 async function libraryReady(directory, create) {

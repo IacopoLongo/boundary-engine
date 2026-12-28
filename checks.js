@@ -354,7 +354,49 @@ async function checkCustomAndSurfaces() {
   console.log("PASS 9/59/101-section sweeps match all three 2D references, cancellation, bounded resolution and forward/reversed cylinder radii");
 }
 
-checkCustomAndSurfaces().then(checkPresetCatalog).catch(error => {
+function checkSharedSubmissions() {
+  const path = require("node:path");
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const { execFileSync } = require("node:child_process");
+  const shared = require("./shared-systems.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "boundary-submission-"));
+  const catalog = path.join(dir, "shared-systems.json");
+  const event = path.join(dir, "issue.json");
+  const output = path.join(dir, "output");
+  const input = { name: "Rotating contraction", dx1: "-2*x1+x2", dx2: "-x1-2*x2" };
+  function run(system, number, expected, bodyOverride) {
+    const url = new URL(shared.submissionURL(system));
+    const title = url.searchParams.get("title");
+    const body = bodyOverride ?? url.searchParams.get("body").replace(/\n/g, "\r\n");
+    fs.writeFileSync(event, JSON.stringify({ issue: { title, body, number } }));
+    fs.writeFileSync(output, "");
+    const before = fs.readFileSync(catalog, "utf8");
+    execFileSync(process.execPath, [path.join(__dirname, ".github/scripts/validate-system-submission.js")], {
+      cwd: dir, env: { ...process.env, GITHUB_EVENT_PATH: event, GITHUB_OUTPUT: output },
+    });
+    const result = fs.readFileSync(output, "utf8");
+    assert.match(result, new RegExp(`^status=${expected}\\n`));
+    if (expected !== "eligible") assert.equal(fs.readFileSync(catalog, "utf8"), before);
+    return result;
+  }
+  try {
+    fs.writeFileSync(catalog, "[]\n");
+    assert.match(run(input, 1, "eligible"), /branch=shared-system-[a-f0-9]{64}/);
+    const alternative = { ...input, name: "Equivalent", dx1: "x2-4/2*x1" };
+    run(alternative, 2, "duplicate");
+    run({ ...input, dx1: "x1" }, 3, "excluded");
+    run({ ...input, dx1: "-x1^3" }, 4, "unsupported");
+    run(input, 5, "invalid", "Malformed issue text");
+    const systems = shared.parseLibrary(JSON.parse(fs.readFileSync(catalog, "utf8")));
+    assert.deepEqual(systems.map(system => system.id), ["shared-1"]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  console.log("PASS shared submissions certify the bounded-noise linear system and reject equivalent, unstable, unsupported and malformed entries");
+}
+
+checkCustomAndSurfaces().then(checkPresetCatalog).then(checkSharedSubmissions).catch(error => {
   console.error(error);
   process.exitCode = 1;
 });

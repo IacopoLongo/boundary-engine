@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="style.css">
   <script defer src="engine.js"></script>
   <script defer src="formulas.js"></script>
+  <script defer src="shared-systems.js"></script>
   <script defer src="presets.js"></script>
   <script defer src="fronts.js"></script>
   <script defer src="nonlinear.js"></script>
@@ -36,7 +37,7 @@
       <h2>System</h2>
       <label class="field">Model
         <select id="model">
-          <option value="example">Example 4.13</option>
+          <option value="example">Time-varying linear system</option>
           <option value="constant">Constant matrix</option>
           <option value="radial">Radial normal form</option>
           <optgroup id="autonomous-presets" label="Autonomous nonlinear"></optgroup>
@@ -58,7 +59,7 @@
         </label>
       </fieldset>
 
-      <fieldset id="example-fields">
+      <fieldset id="example-fields" hidden>
         <legend>Observation time</legend>
         <label class="field"><span class="sr-only">Observation time t</span>
           <input id="time" type="number" step="any" value="20">
@@ -106,7 +107,7 @@
       <label class="field" id="history-field">History length H
         <input id="history" type="number" step="any" value="10">
       </label>
-      <fieldset id="interval-fields" hidden>
+      <fieldset id="interval-fields">
         <legend>Time interval</legend>
         <div class="interval">
           <label class="field">Start <input id="time-start" type="number" step="any" value="-20"></label>
@@ -125,12 +126,12 @@
 
     <section class="view" aria-labelledby="plot-title">
       <div class="view-heading">
-        <h2 id="plot-title">Attractor section</h2>
+        <h2 id="plot-title">Attractor through time</h2>
         <div class="view-tools">
           <output id="status" role="status"></output>
           <div class="view-toggle" aria-label="Plot dimension" role="group">
-            <button type="button" data-view="2d" aria-pressed="true">2D</button>
-            <button type="button" data-view="3d" aria-pressed="false">3D</button>
+            <button type="button" data-view="2d" aria-pressed="false">2D</button>
+            <button type="button" data-view="3d" aria-pressed="true">3D</button>
           </div>
         </div>
       </div>
@@ -139,14 +140,14 @@
         <label class="checkbox-field">
           <input id="show-deterministic" type="checkbox" checked aria-controls="chart legend"> Show deterministic sets (ρ = 0)
         </label>
-        <label id="boundary-lines-control" class="checkbox-field" hidden>
+        <label id="boundary-lines-control" class="checkbox-field">
           <input id="show-boundary-lines" type="checkbox" aria-controls="chart"> Show boundary lines
         </label>
       </div>
-      <div class="plot" id="plot-frame" data-view="2d">
-        <canvas id="chart" role="img" aria-label="Attractor boundary in the x₁, x₂ plane" aria-describedby="subtitle"></canvas>
+      <div class="plot" id="plot-frame" data-view="3d">
+        <canvas id="chart" role="img" aria-label="Attractor boundary surface in x₁, x₂ and t" aria-describedby="subtitle camera-help"></canvas>
       </div>
-      <div class="camera-controls" id="camera-controls" hidden>
+      <div class="camera-controls" id="camera-controls">
         <p id="camera-help">Drag or use the arrow keys to rotate.</p>
         <button id="reset-camera" type="button">Reset rotation</button>
       </div>
@@ -174,17 +175,24 @@
       </details>
       <button id="save-system" class="primary" type="submit">Save system</button>
       <p class="form-message" id="save-message" role="status"></p>
+      <button id="check-sharing" type="button">Check for sharing</button>
+      <p class="form-message" id="sharing-message" role="status"></p>
+      <a id="submit-system" hidden target="_blank" rel="noopener noreferrer">Submit on GitHub (public issue)</a>
     </form>
 
     <section class="view" aria-labelledby="library-title">
       <h2 id="library-title">Saved systems</h2>
       <p id="library-message" class="subtitle" role="status"></p>
       <ul id="system-list" class="system-list"></ul>
+      <h2 class="shared-heading">Shared systems</h2>
+      <p id="shared-message" class="subtitle" role="status"></p>
+      <ul id="shared-list" class="system-list"></ul>
     </section>
   </main>
   <footer>
     <a href="README.md">Methods and reproducibility</a>
-    <a id="manuscript-link" href="../build/main2.1/main2.1.pdf">Manuscript §4</a>
+    <a id="manuscript-link" href="../build/main2.1/main2.1.pdf">Read the research paper</a>
+    <p class="credit">Designed by Iacopo P. Longo and coded with Codex through OpenAI’s ChatGPT for Academic Researchers program.</p>
   </footer>
 </body>
 </html>

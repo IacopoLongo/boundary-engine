@@ -22,7 +22,7 @@ const reversedToggle = byId("show-reversed");
 const deterministicToggle = byId("show-deterministic");
 const boundaryLinesToggle = byId("show-boundary-lines");
 let activeModel = model.value;
-let view = "2d";
+let view = byId("plot-frame").dataset.view;
 let result;
 let pinned = null;
 let custom = null;
@@ -378,7 +378,7 @@ function render() {
   const plotted = ["certified", "estimated"].includes(result.status);
   const subtitle = [];
   if (activeModel === "example") {
-    subtitle.push("Example 4.13");
+    subtitle.push(model.selectedOptions[0].text);
     if (!sweep && Number.isFinite(input.time)) subtitle.push(`t = ${numberText(input.time)}`);
   } else if (activeModel === "custom") {
     subtitle.push(custom.name);

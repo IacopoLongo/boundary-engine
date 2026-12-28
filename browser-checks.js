@@ -118,7 +118,15 @@ async function openPage(chrome) {
 }
 
 async function verifyLiveView(page) {
-  const { call, evaluate, click, input, text, status } = page;
+  const { call, evaluate, click, input, text, status, visible } = page;
+  await status("certified");
+  assert.equal(await evaluate("document.querySelector('.view-toggle [aria-pressed=true]').dataset.view"), "3d");
+  assert.equal(await evaluate("result.surface.slices.length"), 59);
+  assert.equal(await visible("#interval-fields"), true);
+  assert.equal(await visible("#example-fields"), false);
+  assert.match(await text("#subtitle"), /^Time-varying linear system/);
+  assert.equal(await text("#manuscript-link"), "Read the research paper");
+  await click('button[data-view="2d"]');
   await status("certified");
   assert.match(await text("#subtitle"), /t = 20$/);
   for (const time of [-20, 0, 20]) {
@@ -480,11 +488,15 @@ async function verifySharedSite(page) {
     }
   }
   assets.set(mount, assets.get(mount + "index.html"));
+  assets.set(mount + "shared-systems.json", JSON.stringify([
+    { issue: 42, name: "Published contraction", dx1: "-x1+x2/4", dx2: "-2*x2" },
+  ]));
   const requests = new Set();
   const site = createServer((req, res) => {
     requests.add(req.url);
     const body = assets.get(req.url);
-    const type = req.url.endsWith(".js") ? "text/javascript" : req.url.endsWith(".css") ? "text/css" : "text/html";
+    const type = req.url.endsWith(".js") ? "text/javascript" : req.url.endsWith(".css") ? "text/css"
+      : req.url.endsWith(".json") ? "application/json" : "text/html";
     res.writeHead(body ? 200 : 404, { "Content-Type": type });
     res.end(body);
   });
@@ -492,6 +504,9 @@ async function verifySharedSite(page) {
   await once(site, "listening");
   try {
     await page.navigation("http://localhost:" + site.address().port + mount);
+    await status("certified");
+    assert.equal(await evaluate("result.surface.slices.length"), 59);
+    await click('button[data-view="2d"]');
     await status("certified");
     const image = () => evaluate("chart.toDataURL()");
     const hasReference = () => evaluate("Boolean(document.querySelector('#legend [data-style=reference]'))");
@@ -531,7 +546,32 @@ async function verifySharedSite(page) {
     assert.equal(await evaluate("document.getElementById('manuscript-link').hostname"), "arxiv.org");
     await click("#systems-tab");
     assert.equal(await evaluate("document.getElementById('save-system').disabled"), true);
+    await until(async () => (await text("#shared-list")).includes("Published contraction"), "Load shared library");
+    const setDraft = async (dx1, dx2) => {
+      await input("#system-name", "Local submission");
+      await input("#dx1", dx1);
+      await input("#dx2", dx2);
+      await click("#check-sharing");
+    };
+    await setDraft("x2/4-x1", "-2*x2");
+    await until(async () => (await text("#sharing-message")).includes("already in the shared library"), "Detect equivalent matrix");
+    assert.equal(await evaluate("document.getElementById('submit-system').hidden"), true);
+    await setDraft("x1", "-x2");
+    assert.match(await text("#sharing-message"), /nonnegative real part/);
+    await setDraft("-x1^3", "-x2");
+    assert.match(await text("#sharing-message"), /certificate is unavailable/);
+    await setDraft("-2*x1+x2", "-x1-2*x2");
+    await until(async () => !(await evaluate("document.getElementById('submit-system').hidden")), "Show certified submission link");
+    const issue = new URL(await evaluate("document.getElementById('submit-system').href"));
+    assert.equal(issue.origin + issue.pathname, "https://github.com/IacopoLongo/boundary-engine/issues/new");
+    assert.match(issue.searchParams.get("body"), /-2\*x1\+x2/);
+    await input("#dx2", "x2");
+    assert.equal(await evaluate("document.getElementById('submit-system').hasAttribute('href')"), false);
+    await click('[data-system-id="shared-42"] button');
+    await status("certified");
+    assert.match(await text("#subtitle"), /Published contraction/);
     assert.ok(!requests.has("/api/systems"));
+    console.log("PASS hosted submission checks, exact deduplication, public issue link, and opening a shared plot");
     console.log("PASS static project URL, worker, 2D/3D deterministic visibility, directional overlays, retained selection and local-only library");
   } finally {
     site.close();
@@ -553,6 +593,7 @@ async function verifyLibrary(page, origin, directory) {
     method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body),
   });
   const wild = { name: "Rejected", dx1: "fetch(t)", dx2: "x2" };
+  assert.ok(Array.isArray(await (await fetch(origin + "/shared-systems.json")).json()));
   assert.equal((await postAPI(wild)).status, 400);
   assert.equal((await postAPI(drafts[0], { Origin: "https://example.test" })).status, 403);
   assert.equal((await postAPI({ ...drafts[0], dx1: "x".repeat(5000) })).status, 413);
@@ -636,6 +677,9 @@ async function main() {
     await verifySharedSite(page);
     const direct = pathToFileURL(join(__dirname, "index.html")).href;
     await page.navigation(direct);
+    await page.status("certified");
+    assert.equal(await page.evaluate("result.surface.slices.length"), 59);
+    await page.click('button[data-view="2d"]');
     await page.status("certified");
     await page.input("#model", "duffing-periodic", "change");
     await page.status("estimated");

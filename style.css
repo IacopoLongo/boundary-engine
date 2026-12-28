@@ -145,6 +145,8 @@ a { color: var(--accent-dark); text-underline-offset: .15em; }
 .formula-help p { margin-top: .4rem; }
 .form-message { margin-top: .65rem; color: var(--muted); font-size: .86rem; }
 .form-message:empty { display: none; }
+.shared-heading { margin-top: 1.5rem; }
+.credit { flex-basis: 100%; color: var(--muted); }
 .system-list { padding: 0; margin: .75rem 0 0; list-style: none; }
 .system-list:empty { display: none; }
 .system-list li { border-top: 1px solid var(--edge); padding: .8rem 0; overflow-wrap: anywhere; }
