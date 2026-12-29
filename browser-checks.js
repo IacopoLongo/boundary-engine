@@ -136,10 +136,13 @@ async function verifyLiveView(page) {
     const panel = document.getElementById("equation-panel");
     const plot = chart.getBoundingClientRect();
     const overlay = panel.getBoundingClientRect();
+    const firstLine = document.getElementById("preset-dx1").getBoundingClientRect();
+    const close = document.getElementById("close-equations").getBoundingClientRect();
     return panel.parentElement.id === "plot-frame"
       && getComputedStyle(panel).backgroundColor === "rgba(255, 255, 255, 0.25)"
       && overlay.left > plot.left && overlay.left - plot.left < 20 && overlay.right < plot.right
-      && overlay.top > plot.top && overlay.top - plot.top < 20 && overlay.bottom < plot.bottom;
+      && overlay.top > plot.top && overlay.top - plot.top < 20 && overlay.bottom < plot.bottom
+      && firstLine.top - overlay.top < 10 && firstLine.top < close.bottom && firstLine.right < close.left;
   })()`), true);
   assert.match(await text(".masthead math"), /𝐱′∈/);
   assert.equal(await evaluate(`Array.from(document.querySelectorAll(".masthead math mo"))

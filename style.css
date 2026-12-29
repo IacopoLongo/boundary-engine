@@ -78,6 +78,7 @@ legend { padding: 0; margin-bottom: .35rem; }
 .opacity-fields output { flex-shrink: 0; }
 #reset-graphics { margin-top: .75rem; }
 .equation-panel {
+  --equation-close-size: 1.65rem;
   position: absolute;
   inset: .65rem auto auto .65rem;
   display: flex;
@@ -97,11 +98,11 @@ legend { padding: 0; margin-bottom: .35rem; }
 .equation-panel:active { cursor: grabbing; }
 .equation-panel:focus-visible { outline: 2px solid #0b7658; outline-offset: -2px; }
 .equation-panel .close-equations {
-  flex: none;
-  align-self: flex-end;
-  inline-size: 1.65rem;
-  block-size: 1.65rem;
-  margin: .1rem .1rem 0 0;
+  position: absolute;
+  inset: .1rem .1rem auto auto;
+  z-index: 1;
+  inline-size: var(--equation-close-size);
+  block-size: var(--equation-close-size);
   padding: 0;
   border: 0;
   background: transparent;
@@ -118,6 +119,11 @@ legend { padding: 0; margin-bottom: .35rem; }
   overflow-x: auto;
   padding: .15rem .1rem;
   text-align: left;
+}
+#preset-dx1 {
+  margin-inline-end: var(--equation-close-size);
+  max-inline-size: calc(100% - var(--equation-close-size));
+  min-block-size: var(--equation-close-size);
 }
 .preset-equations > div:focus-visible { outline: 2px solid #0b7658; outline-offset: -2px; }
 .preset-equations math { font-size: 1.02rem; white-space: nowrap; }
