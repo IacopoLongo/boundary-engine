@@ -120,31 +120,58 @@
     return result;
   }
 
-  function drift(p, t, x, y) {
+  function driftAt(p, t) {
     const drive = p.signal === "pulse" ? p.amplitude * (1 - Math.tanh(t / 3) ** 2)
       : p.amplitude ? p.amplitude * Math.cos(t) : 0;
     switch (p.familyId) {
-      case "van-der-pol": return [x - x ** 3 / 3 - y, x + drive];
-      case "fitzhugh-nagumo": return [x - x ** 3 / 3 - y + drive, x - y / 2];
-      case "duffing": return [y, x - x ** 3 - y + drive];
-      case "lotka-volterra": return [1 + x * (1 - x - 0.4 * y), 1 + y * (1 - y - 0.4 * x)];
+      case "van-der-pol": return (x, y) => [x - x ** 3 / 3 - y, x + drive];
+      case "fitzhugh-nagumo": return (x, y) => [x - x ** 3 / 3 - y + drive, x - y / 2];
+      case "duffing": return (x, y) => [y, x - x ** 3 - y + drive];
+      case "lotka-volterra": return (x, y) => [1 + x * (1 - x - 0.4 * y), 1 + y * (1 - y - 0.4 * x)];
+      case "generalized-van-der-pol": {
+        const mu = p.frozenMu ?? rampMu(t);
+        const { alpha, beta, damping } = p;
+        return (x, y) => {
+          const x2 = x * x;
+          const polynomial = 1 + x2 * (-1 + x2 * (alpha - beta * x2));
+          return [y, (mu * polynomial - damping) * y - (1 - damping) * x];
+        };
+      }
     }
   }
 
-  function flow(p, point, t, duration) {
-    let [x, y] = point;
-    const n = Math.ceil(Math.abs(duration) / 0.04);
+  function rampMu(t) {
+    return 0.6 - 0.4 * (1 + Math.tanh(0.01 * t)) / 2;
+  }
+
+  function drift(p, t, x, y) {
+    return driftAt(p, t)(x, y);
+  }
+
+  function transport(p, loops, t, duration) {
+    const output = loops.map(loop => loop.map(point => [...point]));
+    const stepLimit = p.familyId === "generalized-van-der-pol" ? 0.02 : 0.04;
+    const n = Math.ceil(Math.abs(duration) / stepLimit);
     const h = duration / n;
     for (let i = 0; i < n; i++, t += h) {
-      const a = drift(p, t, x, y);
-      const b = drift(p, t + h/2, x + h*a[0]/2, y + h*a[1]/2);
-      const c = drift(p, t + h/2, x + h*b[0]/2, y + h*b[1]/2);
-      const d = drift(p, t + h, x + h*c[0], y + h*c[1]);
-      x += h*(a[0] + 2*b[0] + 2*c[0] + d[0])/6;
-      y += h*(a[1] + 2*b[1] + 2*c[1] + d[1])/6;
-      if (!(Math.abs(x) < 30 && Math.abs(y) < 30)) throw new Error("Front left the numerical window |x₁|, |x₂| < 30.");
+      const left = driftAt(p, t), middle = driftAt(p, t + h / 2), right = driftAt(p, t + h);
+      for (const loop of output) for (const point of loop) {
+        const [x, y] = point;
+        const a = left(x, y);
+        const b = middle(x + h*a[0]/2, y + h*a[1]/2);
+        const c = middle(x + h*b[0]/2, y + h*b[1]/2);
+        const d = right(x + h*c[0], y + h*c[1]);
+        point[0] = x + h*(a[0] + 2*b[0] + 2*c[0] + d[0])/6;
+        point[1] = y + h*(a[1] + 2*b[1] + 2*c[1] + d[1])/6;
+        if (!(Math.abs(point[0]) < 30 && Math.abs(point[1]) < 30))
+          throw new Error("Front left the numerical window |x₁|, |x₂| < 30.");
+      }
     }
-    return [x, y];
+    return output;
+  }
+
+  function flow(p, point, t, duration) {
+    return transport(p, [[point]], t, duration)[0][0];
   }
 
   const cycles = new Map();
@@ -169,54 +196,136 @@
     throw new Error("Could not resolve a deterministic return to the section.");
   }
 
+  // Use the positive turning point (y = 0, crossing downward) as a section.
+  function turningReturn(p, x, orbit) {
+    let a = [x, 0];
+    let crossedUp = false;
+    for (let i = 0; i < 1600; i++) {
+      orbit?.push(a);
+      const b = flow(p, a, 0, 0.02);
+      if (crossedUp && b[1] <= 0 && b[0] > 0) {
+        const fraction = a[1] / (a[1] - b[1]);
+        return a[0] + fraction * (b[0] - a[0]);
+      }
+      if (b[1] > 0) crossedUp = true;
+      a = b;
+    }
+    throw new Error("Could not resolve a positive turning-point return.");
+  }
+
+  function rampCycles(p, time, repelling = false) {
+    const frozen = { ...p, frozenMu: rampMu(time) };
+    const displacement = x => turningReturn(frozen, x) - x;
+    function cycle(left, right, leftSign) {
+      if (!(leftSign * displacement(left) > 0 && leftSign * displacement(right) < 0))
+        throw new Error("Could not bracket the cycle of the frozen oscillator.");
+      for (let i = 0; i < 30; i++) {
+        const middle = (left + right) / 2;
+        if (leftSign * displacement(middle) > 0) left = middle;
+        else right = middle;
+      }
+      const orbit = [];
+      turningReturn(frozen, (left + right) / 2, orbit);
+      return resample(orbit, 192);
+    }
+
+    // The large cycle has its own bracket. At small amplitudes the negative
+    // trough of the return displacement can shrink away during the ramp.
+    let lower = 2.5, upper = 4.6;
+    for (let i = 0; i < 24; i++) {
+      const a = lower + (upper - lower) / 3, b = upper - (upper - lower) / 3;
+      if (displacement(a) < displacement(b)) upper = b;
+      else lower = a;
+    }
+    const trough = (lower + upper) / 2;
+    const pairResolved = displacement(trough) < -1e-4;
+    if (repelling) return pairResolved ? [cycle(trough, 5, -1)] : [];
+    const seeds = [cycle(5, 6.6, 1)];
+    if (pairResolved) seeds.push(cycle(2.5, trough, 1));
+    return seeds;
+  }
+
   // Redistribute phase samples while a deterministic loop stretches under forcing.
   function carryCurve(p, loop, start, duration) {
     const n = Math.ceil(Math.abs(duration) / 0.5), h = duration / n;
     for (let i = 0; i < n; i++) {
-      loop = resample(loop.map(pt => flow(p, pt, start + i*h, h)), 192);
+      loop = resample(transport(p, [loop], start + i*h, h)[0], 192);
     }
     return loop;
   }
 
   function propagate(p, seed, t0, duration, rho, resolution, maxStep) {
     const count = Math.ceil(Math.abs(duration) / maxStep), h = duration / count;
-    const move = (loops, t, dt) => loops.map(loop => loop.map(pt => flow(p, pt, t, dt)));
     const fromCycle = seed.length > 1;
+    const reference = fromCycle ? carryCurve(p, seed, t0, duration) : transport(p, [seed], t0, duration)[0];
     let outer = fromCycle ? [seed] : [], hole = outer;
     for (let i = 0; i < count; i++) {
       const t = t0 + i * h, width = rho * Math.abs(h);
-      const evolve = (loops, amount) => move(offset(move(loops, t, h / 2), amount, resolution), t + h / 2, h / 2);
+      const evolve = (loops, amount) =>
+        transport(p, offset(transport(p, loops, t, h / 2), amount, resolution), t + h / 2, h / 2);
       if (!fromCycle && i === 0) {
         const center = flow(p, seed[0], t, h / 2);
-        outer = move([circle(width, ...center)], t + h / 2, h / 2);
+        outer = transport(p, [circle(width, ...center)], t + h / 2, h / 2);
       } else {
         outer = evolve(outer, width);
       }
       if (hole.length) hole = evolve(hole, -width);
       if (!outer.length) throw new Error("The advancing front fell below spatial resolution.");
     }
-    return { rings: [...outer, ...hole], reference: fromCycle ? carryCurve(p, seed, t0, duration) : seed.map(pt => flow(p, pt, t0, duration)) };
+    return { rings: [...outer, ...hole], reference };
+  }
+
+  function prepareRampReverseCycle(p, start) {
+    try {
+      const preparation = start + 20;
+      const [frozen] = rampCycles(p, preparation, true);
+      if (!frozen) {
+        return { status: "unavailable", explanation: "No repelling frozen cycle was resolved at the reversed preparation time t + H + 20." };
+      }
+      return {
+        seed: carryCurve(p, frozen, preparation, -20),
+        explanation: "The reversed cycle front is seeded on the repelling frozen cycle at t + H + 20. It is transported backward for 20 units before applying the reversed noise history.",
+      };
+    } catch (error) {
+      return { status: "unavailable", explanation: "Reversed cycle front unresolved. " + error.message };
+    }
   }
 
   function fronts(p, rho, time, history, resolution = 112, maxStep = 0.2) {
     const t0 = time - history;
-    const oscillator = ["van-der-pol", "fitzhugh-nagumo"].includes(p.familyId);
+    const reverseStart = time + history;
+    const ramped = p.familyId === "generalized-van-der-pol";
+    const oscillator = ramped || ["van-der-pol", "fitzhugh-nagumo"].includes(p.familyId);
     const narrow = oscillator && rho < 0.015;
     let seeds;
-    if (narrow) seeds = [];
+    if (ramped) seeds = rampCycles(p, t0 - 20);
     else if (oscillator) seeds = [referenceCycle(p.familyId)];
     else if (p.familyId === "duffing") seeds = [[[-1, 0]], [[1, 0]]];
     else {
       const u = (1 + Math.sqrt(6.6)) / 2.8;
       seeds = [[[u, u]]];
     }
-    if (p.timeDependent) {
+    if (p.timeDependent && !narrow) {
       seeds = seeds.map(seed => seed.length > 1 ? carryCurve(p, seed, t0 - 20, 20)
         : seed.map(pt => flow(p, pt, t0 - 20, 20)));
     }
-    const groups = seeds.map((seed, i) => {
+    // Locate forward and reversed deterministic seeds before applying the noise.
+    // Their correspondence guides the mesh, while the noisy computation resolves its contours.
+    let reverseCenter;
+    let centerProblem;
+    if (oscillator) {
+      try {
+        reverseCenter = ramped ? [0, 0] : flow(p, [0, 0], reverseStart + 24, -24);
+      } catch (error) {
+        centerProblem = error.message;
+      }
+    }
+    const preparedCycle = ramped ? prepareRampReverseCycle(p, reverseStart) : null;
+    const seedCounts = { forward: seeds.length, reverse: Number(Boolean(reverseCenter)) + Number(Boolean(preparedCycle?.seed)) };
+    const groups = (narrow ? [] : seeds).map((seed, i) => {
       const group = propagate(p, seed, t0, history, rho, resolution, maxStep);
       if (p.familyId === "duffing") group.label = i === 0 ? "Front from left well" : "Front from right well";
+      if (ramped) group.label = i === 0 ? "Large-cycle front" : "Small-cycle front";
       return group;
     });
     let reverse = { status: "unavailable", explanation: p.familyId === "duffing"
@@ -224,10 +333,11 @@
       : "The positive coexistence equilibrium attracts forward. No reversed attracting target is identified in the population domain." };
     if (oscillator) {
       try {
-        const start = time + history;
-        const center = flow(p, [0, 0], start + 24, -24);
-        const back = propagate(p, [center], start, -history, rho, resolution, maxStep);
-        reverse = { status: "estimated", ...back, explanation: p.timeDependent
+        if (!reverseCenter) throw new Error(centerProblem);
+        const back = propagate(p, [reverseCenter], reverseStart, -history, rho, resolution, maxStep);
+        reverse = { status: "estimated", ...back, explanation: ramped
+          ? "The reverse front starts at the origin and uses the reversed drift from physical time t + H back to t."
+          : p.timeDependent
           ? "The reverse front starts on the response obtained by evolving the origin backward for 24 time units. It is a candidate inflated repeller."
           : "The reverse front starts at the deterministic repelling focus at the origin." };
       } catch (error) {
@@ -235,15 +345,33 @@
       }
     }
     const forwardProblem = narrow ? "The forward cycle band is too narrow for this mesh at ρ < 0.015." : "";
-    if (!groups.length && !reverse.rings) return { status: "uncertain", explanation: forwardProblem + " " + reverse.explanation };
-    return { status: "estimated", groups, reverse, history, resolution, forwardProblem,
-      explanation: narrow ? forwardProblem : oscillator
+    if (ramped) {
+      reverse.label = "Reversed origin front";
+      const { seed, explanation } = preparedCycle;
+      try {
+        if (seed && narrow) {
+          reverse.cycle = { status: "unavailable", explanation: "The reversed cycle band is too narrow for this mesh at ρ < 0.015." };
+        } else {
+          reverse.cycle = seed ? { status: "estimated", label: "Reversed cycle front", explanation,
+            ...propagate(p, seed, reverseStart, -history, rho, resolution, maxStep) } : preparedCycle;
+        }
+      } catch (error) {
+        reverse.cycle = { status: "unavailable", explanation: "Reversed cycle front unresolved. " + error.message };
+      }
+      if (reverse.cycle.rings?.length) reverse.status = "estimated";
+    }
+    if (!groups.length && !reverse.rings && !reverse.cycle?.rings)
+      return { status: "uncertain", explanation: forwardProblem + " " + reverse.explanation };
+    return { status: "estimated", groups, reverse, history, resolution, forwardProblem, seedCounts,
+      explanation: narrow ? forwardProblem : ramped
+        ? "The forward fronts use attracting cycles of the coefficient frozen at t − H − 20. The seeds evolve under the ramp for 20 time units before the noise history begins."
+        : oscillator
         ? (p.timeDependent ? "The unforced cycle is evolved under the deterministic drive for 20 time units before noise is applied." : "The two fronts start on the deterministic limit cycle.") + " The outer front expands and the hole erodes at the noise substep."
         : p.familyId === "duffing"
           ? "Each well seeds its own reachable front. Overlapping fronts can represent the same accessible states."
           : "The front starts at the positive coexistence equilibrium." };
   }
 
-  Object.assign(exports, { fronts, circle, offset, flow, resample });
+  Object.assign(exports, { fronts, circle, offset, flow, resample, drift });
 })(typeof module === "object" ? module.exports : (globalThis.BoundaryFronts = {}));
 

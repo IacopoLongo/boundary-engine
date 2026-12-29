@@ -128,6 +128,12 @@
     });
   });
   presets.push(
+    { id: "generalized-van-der-pol-ramp", name: "Generalized Van der Pol (tanh ramp)",
+      familyId: "generalized-van-der-pol", alpha: 0.114, beta: 0.003, damping: -0.1, timeDependent: true, periodic: false,
+      formulas: ["x2", "(0.6 - 0.4*(1 + tanh(0.01*t))/2)*(1 - x1^2 + 0.114*x1^4 - 0.003*x1^6)*x2 - x1 + 0.1*(x2 - x1)"],
+      displayFormulas: ["x2", "mu(t)*p(x1)*x2 - x1 + 0.1*(x2 - x1)"],
+      displayDefinitions: [["p(x1)", "1 - x1^2 + 0.114*x1^4 - 0.003*x1^6"], ["mu(t)", "0.6 - 0.4*(1+tanh(0.01*t))/2"]],
+      description: "Nonperiodic ramp μ(t) = 0.6 − 0.4(1 + tanh(0.01t))/2, with α = 0.114, β = 0.003 and d = −0.1." },
     { id: "stuart-landau-quasiperiodic", name: "Stuart–Landau (quasiperiodic growth)",
       familyId: "stuart-landau", amplitude: 0.45, timeDependent: true, signal: "two-tone",
       formulas: ["(a(t) - r²)*x1 - x2", "x1 + (a(t) - r²)*x2"],
@@ -153,7 +159,7 @@
       return { status: "invalid", explanation: "Enter a finite, positive noise radius." };
     }
     const family = families[preset.familyId];
-    if (!family) return { status: "unsupported", explanation: "This model uses the translated radial barrier calculation." };
+    if (!family) return { status: "unsupported", explanation: "This model uses its own section calculation." };
     const limit = family.maximumNoise;
     try {
       if (limit !== undefined && (rho > limit || (rho === limit && engine.compareDecimals(inputNoise, limit) > 0))) {

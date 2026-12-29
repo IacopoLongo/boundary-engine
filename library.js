@@ -52,7 +52,7 @@
     type.textContent = shared ? "Certified constant linear drift"
       : system.entries ? "Constant linear drift" : "Boundary certification unavailable";
     item.append(heading, type);
-    for (const [label, formula] of [["ẋ₁", saved.dx1], ["ẋ₂", saved.dx2]]) {
+    for (const [label, formula] of [["x₁′", saved.dx1], ["x₂′", saved.dx2]]) {
       const row = document.createElement("code");
       row.textContent = `${label} = ${formula}`;
       item.append(row);

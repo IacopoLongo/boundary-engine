@@ -18,7 +18,7 @@ const assets = new Map([
   ["/README.md", ["README.md", "text/plain; charset=utf-8"]],
   ["/shared-systems.json", ["shared-systems.json", "application/json; charset=utf-8"]],
   ["/build/main2.1/main2.1.pdf", ["../build/main2.1/main2.1.pdf", "application/pdf"]],
-  ...["app", "engine", "formulas", "library", "shared-systems", "presets", "fronts", "nonlinear", "views", "plot3d", "worker"].map(name =>
+  ...["app", "engine", "formulas", "equations", "library", "shared-systems", "presets", "fronts", "nonlinear", "views", "plot3d", "worker"].map(name =>
     [`/${name}.js`, [`${name}.js`, "text/javascript; charset=utf-8"]]),
 ]);
 

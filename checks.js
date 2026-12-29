@@ -147,18 +147,18 @@ const boundaryCalculations = {
 
 async function checkPresetCatalog() {
   const { getPreset, solvePreset } = require("./presets.js");
-  const { circle, offset, fronts } = require("./fronts.js");
+  const { circle, offset, fronts, drift } = require("./fronts.js");
   assert.equal(new Set(presets.map(preset => preset.id)).size, presets.length);
   assert.equal(presets.filter(preset => !preset.timeDependent).length, 5);
-  assert.equal(presets.filter(preset => preset.timeDependent && !preset.periodic).length, 3);
+  assert.equal(presets.filter(preset => preset.timeDependent && !preset.periodic).length, 4);
   for (const preset of presets) {
     if (!preset.signal && preset.familyId !== "bautin") {
       const [dx1, dx2] = preset.formulas;
       assert.equal(validateSystem({ name: preset.name, dx1, dx2 }).entries, null);
       assert.equal(preset.periodic, /\bcos\(t\)/.test(dx1 + dx2));
     }
-    if (preset.familyId === "lotka-volterra" || preset.familyId === "bautin") continue;
     const boundary = boundaryCalculations[preset.familyId];
+    if (!boundary) continue;
     for (const rho of [0.2, 1.3]) {
       const region = solvePreset(preset, rho);
       assert.equal(region.status, "certified", preset.name);
@@ -210,6 +210,52 @@ async function checkPresetCatalog() {
   const narrow = await solvePlot({ model: "van-der-pol", rho: 0.001 });
   assert.equal(narrow.groups.length, 0);
   assert.equal(narrow.reverse.status, "estimated");
+  assert.deepEqual(narrow.seedCounts, { forward: 1, reverse: 1 });
+  const ramp = getPreset("generalized-van-der-pol-ramp");
+  const [x, y] = [3.1, -0.75];
+  for (const time of [-300, 0, 300]) {
+    const mu = 0.6 - 0.4 * (1 + Math.tanh(0.01 * time)) / 2;
+    const expected = mu * (1 - x**2 + 0.114*x**4 - 0.003*x**6) * y - x + 0.1 * (y - x);
+    const [dx, dy] = drift(ramp, time, x, y);
+    assert.equal(dx, y);
+    close(dy, expected, 1e-14, "generalized Van der Pol drift with signed d");
+  }
+  const rampOptions = { model: ramp.id, rho: 0.1, history: 6 };
+  const early = await solvePlot({ ...rampOptions, time: -300 });
+  const late = await solvePlot({ ...rampOptions, time: 300 });
+  assert.equal(early.status, "estimated");
+  assert.equal(late.status, "estimated");
+  assert.equal(early.groups.length, 2);
+  assert.equal(late.groups.length, 1);
+  assert.ok(early.groups.every(group => group.rings.length === 2));
+  const positivePeak = group => Math.max(...group.reference.map(([u]) => u));
+  close(positivePeak(early.groups[0]), 5.76, 0.03, "early large-cycle reference");
+  close(positivePeak(early.groups[1]), 2.73, 0.03, "early small-cycle reference");
+  close(positivePeak(late.groups[0]), 6.01, 0.03, "late large-cycle reference");
+  assert.equal(early.reverse.status, "estimated");
+  assert.deepEqual(early.reverse.reference, [[0, 0]]);
+  assert.equal(early.reverse.cycle.status, "estimated");
+  assert.equal(late.reverse.cycle.status, "unavailable");
+  assert.equal(late.reverse.status, "estimated");
+  const rampSweep = await solvePlot({ ...rampOptions, view: "3d", start: -20, end: 20, sections: 9 });
+  const rampMid = await solvePlot({ ...rampOptions, time: 0 });
+  assert.deepEqual(rampSweep.surface.slices[4].groups, rampMid.groups);
+  assert.notDeepEqual(rampSweep.surface.slices[0].groups, rampSweep.surface.slices[8].groups);
+  assert.deepEqual(rampSweep.surface.slices[4].reverse.cycle, rampMid.reverse.cycle);
+  const repelling = rampMid.reverse.cycle;
+  assert.equal(repelling.status, "estimated");
+  assert.equal(repelling.rings.length, 2);
+  close(positivePeak(repelling), 4.219, 0.02, "reversed cycle reference");
+  assert.ok(positivePeak({ reference: repelling.rings[1] }) < positivePeak(repelling));
+  assert.ok(positivePeak({ reference: repelling.rings[0] }) > positivePeak(repelling));
+  assert.equal(rampSweep.surface.components.length, 7);
+  assert.deepEqual(rampMid.seedCounts, { forward: 2, reverse: 2 });
+  assert.deepEqual(late.seedCounts, { forward: 1, reverse: 1 });
+  assert.equal(rampSweep.surface.components.filter(c => c.layer === -2).length, 2);
+  assert.ok(rampSweep.surface.spans.every(span => span.strips.filter(strip => strip.layer === -2).length === 2));
+  assert.ok(rampMid.reverseRadius > 4);
+  console.log("PASS reversed cycle inflation preserves both sides, the origin front and matching 3D surfaces");
+  console.log("PASS generalized Van der Pol drift, early and late cycle fronts, time reversal and 3D matching");
   const radial = await solvePlot({ model: "stuart-landau", rho: 0.1 });
   const [outer,inner] = radial.groups[0].rings.map(loop => loop[0][0]);
   const back = radial.reverse.rings[0][0][0];

@@ -112,7 +112,7 @@
         return bound;
       }
       const forwardRadius = extent(result.groups);
-      const reverseRadius = extent([result.reverse]);
+      const reverseRadius = extent([result.reverse, result.reverse.cycle].filter(Boolean));
       return { ...result, rho, forwardRadius, reverseRadius, radius: Math.max(forwardRadius, reverseRadius), nonlinear: true };
     } catch (error) {
       return { status: "failed", explanation: error.message };

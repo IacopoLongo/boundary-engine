@@ -5,6 +5,16 @@
   const circlePoints = 60;
   const meshPoints = 72;
 
+  function catalogLayers(section, direction = "both") {
+    const layers = direction === "reverse" ? [] : section.groups.map((group, layer) => ({ group, layer }));
+    if (direction !== "forward") {
+      [section.reverse, section.reverse.cycle].forEach((group, i) => {
+        if (group?.rings?.length) layers.push({ group, layer: -1 - i });
+      });
+    }
+    return layers;
+  }
+
   function contains(loop, [x, y]) {
     let inside = false;
     for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
@@ -50,10 +60,16 @@
   }
 
   function catalogueMesh(slices) {
-    const contours = slices.map(slice => new Map([
-      ...slice.groups.map((group, i) => [i, meshContours(group.rings)]),
-      [-1, meshContours(slice.reverse.rings ?? [])],
-    ]));
+    const layers = slices.map(slice => catalogLayers(slice));
+    const contours = layers.map(items => new Map(items.map(({ group, layer }) => [layer, meshContours(group.rings)])));
+    const components = [];
+    const groupLabels = new Map();
+    for (const items of layers) {
+      for (const { group, layer } of items) {
+        if (group.label) groupLabels.set(layer, group.label);
+      }
+    }
+    const roleCounts = new Map();
     const spans = [];
     for (let k = 1; k < contours.length; k++) {
       const strips = [];
@@ -68,7 +84,16 @@
         for (const a of previous) {
           const candidates = next.filter(b => match(a, b));
           if (candidates.length !== 1 || previous.filter(c => match(c, candidates[0])).length !== 1) continue;
-          strips.push({ layer, earlier: a.points, later: alignRing(a.points, candidates[0].points) });
+          const b = candidates[0];
+          if (!a.component) {
+            const role = `${layer}-${a.depth % 2}`;
+            const number = (roleCounts.get(role) ?? 0) + 1;
+            roleCounts.set(role, number);
+            a.component = { id: `contour-${role}-${number}`, layer, depth: a.depth, role, number };
+            components.push(a.component);
+          }
+          b.component = a.component;
+          strips.push({ layer, component: a.component.id, earlier: a.points, later: alignRing(a.points, b.points) });
           matched++;
         }
         if (matched < Math.max(previous.length, next.length)) gaps.push(layer);
@@ -78,7 +103,17 @@
       }
       spans.push({ strips, gaps });
     }
-    return spans;
+    const componentCounts = new Map();
+    for (const { layer } of components) componentCounts.set(layer, (componentCounts.get(layer) ?? 0) + 1);
+    const namedComponents = components.map(({ id, layer, depth, role, number }) => {
+      const direction = layer < 0 ? "Reversed" : "Forward";
+      const group = groupLabels.get(layer);
+      const multiple = componentCounts.get(layer) > 1;
+      const boundary = multiple ? (depth % 2 ? "inner boundary" : "outer boundary") : "boundary";
+      const label = multiple && group ? `${group} · ${boundary}` : group || `${direction} ${boundary}`;
+      return { id, layer, label: roleCounts.get(role) > 1 ? `${label} ${number}` : label };
+    });
+    return { spans, components: namedComponents };
   }
 
   function section(options, time = options.time) {
@@ -154,27 +189,35 @@
           step = Math.min(step, result.step);
         }
       }
-      slices.push({ time, rings: firstRings, ...(preset ? { groups: result.groups, reverse: result.reverse } : {}) });
+      slices.push({ time, rings: firstRings,
+        ...(preset ? { groups: result.groups, reverse: result.reverse, seedCounts: result.seedCounts } : {}) });
       if (evolving && i < count - 1) await new Promise(resolve => setTimeout(resolve, 0));
     }
     // A circular orbit visits the same full ring at every time. Connecting
     // equal spatial angles displays that cylinder without twisting its mesh.
     if (preset) {
-      const available = slices.filter(slice => slice.reverse.rings?.length).length;
+      const available = slices.filter(slice => catalogLayers(slice, "reverse").length).length;
       return { ...result, radius, forwardRadius, reverseRadius,
-        surface: { slices, start, end, evolving, spacing, available, spans: catalogueMesh(slices) } };
+        surface: { slices, start, end, evolving, spacing, available, ...catalogueMesh(slices) } };
     }
     const reversedRings = result.reverse?.status === "certified"
       ? ["outer", "inner"].map(boundary => Array.from({ length: circlePoints }, (_, i) =>
         engine.reversedBoundaryOrbit(result.reverse, boundary, 0, 2 * Math.PI * i / circlePoints).point))
       : [];
+    const components = slices[0].rings.map((_, i) => ({
+      id: `forward-${i}`, layer: 0,
+      label: !Object.hasOwn(result, "inner") ? "Forward boundary" : i === 0 ? "Forward outer boundary" : "Forward inner boundary",
+    }));
+    reversedRings.forEach((_, i) => components.push({
+      id: `reverse-${i}`, layer: -1, label: i === 0 ? "Reversed outer boundary" : "Reversed inner boundary",
+    }));
     return {
       ...result, radius, delta, step,
-      surface: { slices, start, end, evolving, spacing, reversedRings },
+      surface: { slices, start, end, evolving, spacing, reversedRings, components },
     };
   }
 
-  Object.assign(exports, { solvePlot, TIME_RESOLUTION });
+  Object.assign(exports, { solvePlot, catalogLayers, TIME_RESOLUTION });
 })(typeof module === "object" ? module.exports : (globalThis.BoundaryViews = {}),
   typeof module === "object" ? require("./engine.js") : globalThis.BoundaryEngine,
   typeof module === "object" ? require("./presets.js") : globalThis.BoundaryPresets,

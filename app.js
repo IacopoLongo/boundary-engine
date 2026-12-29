@@ -3,6 +3,7 @@
 const byId = (id) => document.getElementById(id);
 const form = byId("controls");
 const model = byId("model");
+const plotFrame = byId("plot-frame");
 const chart = byId("chart");
 const ctx = chart.getContext("2d");
 for (const preset of BoundaryPresets.presets) {
@@ -21,12 +22,26 @@ Object.assign(timeResolution, { min: resolutionLimits.min, max: resolutionLimits
 const reversedToggle = byId("show-reversed");
 const deterministicToggle = byId("show-deterministic");
 const boundaryLinesToggle = byId("show-boundary-lines");
+const graphicsPanel = byId("graphics-panel");
+const equationPanel = byId("equation-panel");
+const equationToggle = byId("toggle-equations");
+const equationClose = byId("close-equations");
+const colorInputs = { forward: byId("forward-color"), secondary: byId("secondary-color"), reverse: byId("reverse-color") };
+const matrixIds = ["m11", "m12", "m21", "m22"];
+const defaultSurfaceOpacity = 33.5;
+const surfaceOpacities = new Map();
+const gridToggle = byId("show-grid");
+const zoomIn = byId("zoom-in");
+const zoomOut = byId("zoom-out");
+const resetZoom = byId("reset-zoom");
+const zoomLimits = { min: -3, max: 5 };
 let activeModel = model.value;
-let view = byId("plot-frame").dataset.view;
+let view = plotFrame.dataset.view;
 let result;
 let pinned = null;
 let custom = null;
 let camera = { ...DEFAULT_CAMERA };
+let zoomStep = 0;
 let revision = 0;
 let timer;
 let worker = null;
@@ -73,6 +88,88 @@ function showReversedBoundary() {
   return reversedToggle.checked && result.reverse?.status === "certified";
 }
 
+function plotColors() {
+  return { forward: colorInputs.forward.value, secondary: colorInputs.secondary.value, reverse: colorInputs.reverse.value };
+}
+
+function syncGraphics() {
+  for (const [layer, color] of Object.entries(plotColors())) {
+    byId("legend").style.setProperty(`--${layer}-color`, color);
+  }
+}
+
+function opacityKey(component) {
+  return `${activeModel}:${component}`;
+}
+
+function surfaceOpacity(component) {
+  return surfaceOpacities.get(opacityKey(component)) ?? defaultSurfaceOpacity;
+}
+
+function showOpacityValue(slider, output) {
+  const value = `${slider.value}%`;
+  output.value = value;
+  slider.setAttribute("aria-valuetext", value);
+}
+
+function visibleSurfaceComponents() {
+  const direction = byId("catalog-direction").value;
+  const reversed = showReversedBoundary();
+  return (result.surface?.components ?? []).filter(({ layer }) => result.nonlinear
+    ? (layer < 0 ? direction !== "forward" : direction !== "reverse")
+    : layer >= 0 || reversed);
+}
+
+function renderBoundaryColors(components) {
+  const layers = new Set(components.map(({ layer }) => Math.sign(layer)));
+  if (!result.surface && ["certified", "estimated"].includes(result.status)) {
+    if (result.nonlinear) {
+      for (const { group, layer } of BoundaryViews.catalogLayers(result, byId("catalog-direction").value)) {
+        if (group.rings.length) layers.add(Math.sign(layer));
+      }
+    } else {
+      layers.add(0);
+      if (showReversedBoundary()) layers.add(-1);
+    }
+  }
+  byId("forward-color-control").hidden = !layers.has(0);
+  byId("secondary-color-control").hidden = !layers.has(1);
+  byId("reverse-color-control").hidden = !layers.has(-1);
+}
+
+function renderSurfaceOpacity(components) {
+  byId("surface-opacity-control").hidden = !components.length;
+  byId("surface-opacity-sliders").replaceChildren(...components.map(({ id, label }) => {
+    const row = document.createElement("label");
+    row.className = "field slider-field";
+    const text = document.createElement("span");
+    const name = document.createElement("span");
+    name.id = `opacity-${id}-label`;
+    name.textContent = label;
+    const slider = document.createElement("input");
+    Object.assign(slider, { type: "range", id: `opacity-${id}`, min: 0, max: 100, step: 0.5,
+      value: surfaceOpacity(id) });
+    slider.dataset.surfaceOpacity = id;
+    slider.setAttribute("aria-labelledby", name.id);
+    const output = document.createElement("output");
+    output.id = `${slider.id}-value`;
+    output.htmlFor.add(slider.id);
+    showOpacityValue(slider, output);
+    text.append(name, output);
+    row.append(text, slider);
+    return row;
+  }));
+}
+
+function syncZoom() {
+  const plotted = ["certified", "estimated"].includes(result?.status);
+  const level = `${Math.round(100 * 1.25 ** zoomStep)}%`;
+  if (byId("zoom-level").value !== level) byId("zoom-level").value = level;
+  zoomIn.disabled = !plotted || zoomStep === zoomLimits.max;
+  zoomOut.disabled = !plotted || zoomStep === zoomLimits.min;
+  resetZoom.disabled = !plotted || zoomStep === 0;
+}
+
 function draw() {
   const { width, height } = chart.getBoundingClientRect();
   if (!width || !height) return;
@@ -98,10 +195,14 @@ function draw() {
       return;
     }
   }
+  const zoom = 1.25 ** zoomStep;
+  const colors = plotColors();
+  const showGrid = gridToggle.checked;
   if (result.surface) {
     drawSurface(ctx, width, height, result.nonlinear ? { ...result, radius: catalogRadius } : result,
       camera, numberText, { showReversed: showReversedBoundary(), direction,
-        showDeterministic: deterministicToggle.checked, showLines: boundaryLinesToggle.checked });
+        showDeterministic: deterministicToggle.checked, showLines: boundaryLinesToggle.checked,
+        showGrid, colors, opacityFor: component => surfaceOpacity(component) / 100, zoom });
     return;
   }
 
@@ -109,7 +210,7 @@ function draw() {
   const cy = height / 2;
   const radial = activeModel === "radial";
   const radius = catalogRadius || (radial && pinned ? Math.max(result.radius, pinned.radius) : result.radius);
-  const scale = Math.min(width, height) * 0.41 / radius;
+  const scale = Math.min(width, height) * 0.41 * zoom / radius;
   const tick = tickStep(50 / scale);
   const x = (v) => cx + v * scale;
   const y = (v) => cy - v * scale;
@@ -126,28 +227,29 @@ function draw() {
   for (let i = -Math.floor((cx - 30) / (tick * scale)); x(i * tick) < width - 30; i++) {
     if (i === 0) continue;
     const px = x(i * tick);
-    line(px, 0, px, height, "#e1e9e3");
+    if (showGrid) line(px, 0, px, height, "#e1e9e3");
     ctx.fillText(numberText(i * tick, 3), px, height - 13);
   }
   ctx.textAlign = "left";
   for (let i = -Math.floor((cy - 28) / (tick * scale)); y(i * tick) > 28; i++) {
     if (i === 0) continue;
     const py = y(i * tick);
-    line(0, py, width, py, "#e1e9e3");
+    if (showGrid) line(0, py, width, py, "#e1e9e3");
     ctx.fillText(numberText(i * tick, 3), 8, py);
   }
   line(0, cy, width, cy, "#a2b8ad");
   line(cx, 0, cx, height, "#a2b8ad");
 
-  ctx.fillStyle = "#51a38332";
-  ctx.strokeStyle = "#136951";
+  ctx.fillStyle = colors.forward + "32";
+  ctx.strokeStyle = colors.forward;
   ctx.lineWidth = 2.5;
   function circle(r) {
     ctx.moveTo(cx + r * scale, cy);
     ctx.arc(cx, cy, r * scale, 0, 2 * Math.PI);
   }
   if (result.nonlinear) {
-    for (const { group, color } of catalogLayers(result, direction)) {
+    for (const { group, layer } of BoundaryViews.catalogLayers(result, direction)) {
+      const color = boundaryColor(colors, layer);
       ctx.strokeStyle = color;
       ctx.fillStyle = color + "20";
       ctx.lineWidth = 2;
@@ -179,9 +281,9 @@ function draw() {
       ctx.beginPath();
       circle(result.reverse.outer);
       circle(result.reverse.inner);
-      ctx.fillStyle = "#487cc826";
+      ctx.fillStyle = colors.reverse + "26";
       ctx.fill("evenodd");
-      ctx.strokeStyle = "#265bb2";
+      ctx.strokeStyle = colors.reverse;
       ctx.lineWidth = 2;
       ctx.setLineDash([6, 4]);
       ctx.stroke();
@@ -215,7 +317,7 @@ function showStatus() {
     byId("status").dataset.kind = "uncertain";
   }
   if (result.nonlinear && byId("catalog-direction").value === "reverse" &&
-      !(result.surface ? result.surface.available : result.reverse.rings?.length)) {
+      !(result.surface ? result.surface.available : BoundaryViews.catalogLayers(result, "reverse").length)) {
     byId("status").value = "Reversed front unavailable";
     byId("status").dataset.kind = "unsupported";
   }
@@ -252,34 +354,57 @@ function showNonlinearSection(preset) {
   const direction = byId("catalog-direction").value;
   const showForward = direction !== "reverse";
   const showBack = direction !== "forward";
-  const count = sweep ? sweep.available : Number(Boolean(result.reverse.rings));
+  const reverseLayers = new Map();
+  for (const section of sweep?.slices ?? [result])
+    for (const { group, layer } of BoundaryViews.catalogLayers(section, "reverse")) reverseLayers.set(layer, group);
+  const count = sweep ? sweep.available : Number(Boolean(reverseLayers.size));
+  const forwardGroups = sweep
+    ? sweep.slices.reduce((largest, slice) => slice.groups.length > largest.length ? slice.groups : largest, result.groups)
+    : result.groups;
   const labels = [];
   if (showForward) {
     const generic = result.status === "certified" ? "Forward invariant boundary" : "Forward reachable front";
-    result.groups.forEach((g, i) => labels.push([g.label || generic, i ? "inner" : ""]));
+    forwardGroups.forEach((g, i) => labels.push([g.label || generic, i ? "inner" : ""]));
   }
-  if (showBack && count) labels.push(["Reversed boundary", "reversed-surface"]);
-  if (deterministicToggle.checked && ((showForward && result.groups.length) || (showBack && count))) {
+  if (showBack) {
+    for (const group of reverseLayers.values()) labels.push([group.label || "Reversed boundary", "reversed-surface"]);
+  }
+  if (deterministicToggle.checked && ((showForward && forwardGroups.length) || (showBack && count))) {
     labels.push(["Zero-noise reference", "reference"]);
   }
   legend(labels);
   const parts = [];
   if (showForward) parts.push(result.explanation);
-  if (showBack || !result.reverse.rings) {
+  if (showBack || !count) {
     if (sweep && count && count < sweep.slices.length) {
       parts.push(`Reversed fronts resolved at ${count} of ${sweep.slices.length} physical times. Gaps mark unresolved sections.`);
     } else parts.push(result.reverse.explanation);
   }
+  if (showBack && result.reverse.cycle) {
+    const cycleSections = sweep?.slices.filter(slice => slice.reverse.cycle?.rings?.length).length;
+    if (sweep && cycleSections && cycleSections < sweep.slices.length) {
+      parts.push(`The reversed cycle front is resolved at ${cycleSections} of ${sweep.slices.length} time sections. It uses a repelling frozen cycle at the future preparation time.`);
+    } else {
+      parts.push(result.reverse.cycle.explanation);
+    }
+  }
   if (result.status === "estimated" && (showForward || count)) parts.push("Finite-history reachable sections. Increasing H tests sensitivity to initialization.");
   if (sweep) {
     parts.push("The surface interpolates between sampled time sections.");
-    if (sweep.spans.some(span => span.gaps.some(layer => layer === -1 ? showBack : showForward))) {
+    if (sweep.spans.some(span => span.gaps.some(layer => layer < 0 ? showBack : showForward))) {
       parts.push("Gaps mark missing sections or ambiguous contour matches. Increasing time resolution can help resolve them.");
     }
   }
   byId("explanation").textContent = parts.join(" ");
   chart.setAttribute("aria-label", preset.name + (sweep ? ", boundary surfaces through physical time" : ", boundary section in the phase plane") + ", " + direction);
+  const seedFacts = result.seedCounts ? ["forward", "reverse"].map(key => {
+    const counts = (sweep?.slices ?? [result]).map(section => section.seedCounts[key]);
+    const low = Math.min(...counts), high = Math.max(...counts);
+    return [key === "forward" ? "Forward deterministic seeds" : "Reversed deterministic seeds",
+      low === high ? String(low) : `${low}–${high}`];
+  }) : [];
   facts([["Noise radius ρ", numberText(result.rho)],
+    ...seedFacts,
     ...(result.history ? [["History H", numberText(result.history)]] : []),
     ...(result.resolution ? [["Offset grid", result.resolution + " cells across the padded front"]] : []),
     ...(sweep ? [["Displayed sections", String(sweep.slices.length)], ["Section spacing Δt", numberText(sweep.spacing)]] : [])]);
@@ -291,9 +416,10 @@ function showRadial() {
   const comparison = !sweep && pinned;
   const reversed = showReversedBoundary();
   const labels = sweep ? [
-    ["Outer barrier surface"], ...(annulus ? [["Inner barrier surface", "inner"]] : []),
+    ["Outer barrier surface"], ...(annulus ? [["Inner barrier surface"]] : []),
   ] : [
     [annulus ? "Current annulus" : "Current disk"],
+    ...(annulus ? [["Inner boundary"]] : []),
     ...(comparison ? [[`Pinned ${pinned.inner === null ? "disk" : "annulus"}, μ = ${numberText(pinned.mu)}, ρ = ${numberText(pinned.rho)}`, "pinned"]] : []),
   ];
   if (reversed) labels.push(["Reversed-time invariant annulus", sweep ? "reversed-surface" : "reversed"]);
@@ -345,7 +471,7 @@ function options() {
   const exactNoiseInput = activeModel === "radial" || BoundaryPresets.getPreset(activeModel);
   return {
     model: activeModel, view,
-    entries: activeModel === "custom" ? custom?.entries : ["m11", "m12", "m21", "m22"].map(id => byId(id).value),
+    entries: activeModel === "custom" ? custom?.entries : matrixIds.map(id => byId(id).value),
     rho: exactNoiseInput ? byId("rho").value : byId("rho").valueAsNumber,
     time: byId("time").valueAsNumber,
     history: byId("history").valueAsNumber,
@@ -398,7 +524,11 @@ function render() {
   byId("pin").disabled = !plotted;
   byId("unpin").disabled = pinned === null;
   byId("reset-camera").disabled = !plotted;
+  syncZoom();
   reversedToggle.disabled = result.reverse?.status !== "certified";
+  const components = visibleSurfaceComponents();
+  renderBoundaryColors(components);
+  renderSurfaceOpacity(components);
   if (sweep) showTimeResolution(input, preset);
   byId("plot-frame").setAttribute("aria-busy", String(result.status === "pending"));
   chart.tabIndex = sweep && plotted ? 0 : -1;
@@ -416,6 +546,13 @@ function render() {
   draw();
 }
 
+byId("reset-graphics").addEventListener("click", () => {
+  for (const input of Object.values(colorInputs)) input.value = input.defaultValue;
+  surfaceOpacities.clear();
+  for (const input of [deterministicToggle, boundaryLinesToggle, gridToggle]) input.checked = input.defaultChecked;
+  syncGraphics();
+  render();
+});
 deterministicToggle.addEventListener("input", render);
 boundaryLinesToggle.addEventListener("input", draw);
 
@@ -486,15 +623,118 @@ function hasHistory(modelId) {
   return preset ? BoundaryNonlinear.usesHistory(preset) : modelId !== "radial";
 }
 
+function showEquations(preset) {
+  let lines;
+  let entries;
+  const varying = activeModel === "example";
+  if (varying) {
+    entries = [
+      "-20 + 10*atan(0.1*t)", "(1 + atan(t))*cos(0.1*t)",
+      "(1 - atan(t))*sin(t)", "-15 + 5*cos(0.5*t)",
+    ];
+  } else if (activeModel === "constant") {
+    entries = matrixIds.map(id => byId(id).value);
+  }
+  if (entries) {
+    lines = BoundaryEquations.linear(entries, varying);
+  } else if (preset) {
+    lines = (preset.displayFormulas || preset.formulas).map((formula, i) => BoundaryEquations.scalarDrift(formula, i + 1));
+  } else if (activeModel === "custom") {
+    lines = [custom.dx1, custom.dx2].map((formula, i) => BoundaryEquations.scalarDrift(formula, i + 1));
+  } else {
+    lines = [BoundaryEquations.radial()];
+  }
+  for (const [i, id] of ["preset-dx1", "preset-dx2"].entries()) {
+    const line = byId(id);
+    line.replaceChildren(...(lines[i] ? [lines[i]] : []));
+    line.hidden = !lines[i];
+  }
+  const description = byId("preset-description");
+  description.textContent = preset?.description ?? "";
+  description.hidden = !preset;
+  const definitions = preset?.displayDefinitions ?? [];
+  byId("equation-definitions").replaceChildren(...definitions.map(([name, value]) => BoundaryEquations.definition(name, value)));
+  byId("equation-definitions").hidden = !definitions.length;
+  equationPanel.dataset.matrix = String(Boolean(entries));
+  byId("compact-matrix").replaceChildren(...(entries ? BoundaryEquations.matrixEntries(entries, varying) : []));
+}
+
+let equationPosition = { x: 0, y: 0 };
+let equationDrag = null;
+
+function moveEquationPanel(x, y) {
+  const maxX = plotFrame.clientWidth - equationPanel.offsetWidth - 2 * equationPanel.offsetLeft;
+  const maxY = plotFrame.clientHeight - equationPanel.offsetHeight - 2 * equationPanel.offsetTop;
+  equationPosition = {
+    x: Math.max(0, Math.min(x, maxX)),
+    y: Math.max(0, Math.min(y, maxY)),
+  };
+  equationPanel.style.transform = `translate(${equationPosition.x}px, ${equationPosition.y}px)`;
+}
+
+function setEquationPanel(opening) {
+  equationPanel.hidden = !opening;
+  equationToggle.setAttribute("aria-expanded", String(opening));
+  if (opening) {
+    moveEquationPanel(0, 0);
+  } else {
+    if (equationDrag && equationPanel.hasPointerCapture(equationDrag.id)) {
+      equationPanel.releasePointerCapture(equationDrag.id);
+    }
+    equationDrag = null;
+    equationToggle.focus();
+  }
+}
+equationToggle.addEventListener("click", () => setEquationPanel(equationPanel.hidden));
+equationClose.addEventListener("click", () => setEquationPanel(false));
+
+equationPanel.addEventListener("pointerdown", event => {
+  if (!event.isPrimary || event.button !== 0 || equationClose.contains(event.target)) return;
+  event.preventDefault();
+  equationPanel.focus({ preventScroll: true });
+  equationDrag = {
+    id: event.pointerId,
+    originX: event.clientX - equationPosition.x,
+    originY: event.clientY - equationPosition.y,
+  };
+  equationPanel.setPointerCapture(event.pointerId);
+});
+window.addEventListener("pointermove", event => {
+  if (event.pointerId === equationDrag?.id) {
+    moveEquationPanel(event.clientX - equationDrag.originX, event.clientY - equationDrag.originY);
+  }
+});
+function endEquationDrag(event) {
+  if (event.pointerId === equationDrag?.id) equationDrag = null;
+}
+window.addEventListener("pointerup", endEquationDrag);
+window.addEventListener("pointercancel", endEquationDrag);
+equationPanel.addEventListener("lostpointercapture", endEquationDrag);
+equationPanel.addEventListener("keydown", event => {
+  if (event.key === "Escape") {
+    setEquationPanel(false);
+    return;
+  }
+  if (event.target !== equationPanel) return;
+  const steps = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] };
+  if (event.key === "Home") moveEquationPanel(0, 0);
+  else if (Object.hasOwn(steps, event.key)) {
+    const [dx, dy] = steps[event.key];
+    moveEquationPanel(equationPosition.x + dx, equationPosition.y + dy);
+  } else return;
+  event.preventDefault();
+});
+const equationResize = new ResizeObserver(() => {
+  if (!equationPanel.hidden && plotFrame.clientWidth) moveEquationPanel(equationPosition.x, equationPosition.y);
+});
+equationResize.observe(plotFrame);
+equationResize.observe(equationPanel);
+
 function syncControls() {
   const sweep = view === "3d";
   const preset = BoundaryPresets.getPreset(activeModel);
   byId("preset-details").hidden = !preset;
-  if (preset) {
-    byId("preset-dx1").textContent = `ẋ₁ = ${preset.formulas[0]}`;
-    byId("preset-dx2").textContent = `ẋ₂ = ${preset.formulas[1]}`;
-    byId("preset-description").textContent = preset.description;
-  }
+  showEquations(preset);
   byId("example-fields").hidden = (activeModel !== "example" && !preset?.timeDependent) || sweep;
   byId("published-times").hidden = activeModel !== "example";
   byId("matrix-fields").hidden = activeModel !== "constant";
@@ -505,7 +745,7 @@ function syncControls() {
   timeResolution.disabled = activeModel !== "example" && !preset?.timeDependent;
   byId("camera-controls").hidden = !sweep;
   byId("boundary-lines-control").hidden = !sweep;
-  byId("plot-frame").dataset.view = view;
+  plotFrame.dataset.view = view;
   chart.setAttribute("aria-describedby", sweep ? "subtitle camera-help" : "subtitle");
 }
 
@@ -515,6 +755,18 @@ form.addEventListener("submit", (event) => {
 });
 form.addEventListener("input", (event) => {
   if (event.target === model) return;
+  if (graphicsPanel.contains(event.target)) {
+    const component = event.target.dataset.surfaceOpacity;
+    if (component) {
+      surfaceOpacities.set(opacityKey(component), event.target.valueAsNumber);
+      showOpacityValue(event.target, byId(`${event.target.id}-value`));
+      draw();
+      return;
+    }
+    syncGraphics();
+    draw();
+    return;
+  }
   if (event.target === reversedToggle || event.target === byId("catalog-direction")) {
     render();
     return;
@@ -526,6 +778,7 @@ form.addEventListener("input", (event) => {
   } else if (event.target === byId("rho")) {
     syncSlider();
   }
+  if (matrixIds.includes(event.target.id)) showEquations();
   schedule();
 });
 function changeModel() {
@@ -540,6 +793,7 @@ function changeModel() {
   if (hasHistory(activeModel)) byId("history").value = historyByModel[activeModel] ?? "6";
   syncSlider();
   syncControls();
+  moveEquationPanel(0, 0);
   schedule(0);
 }
 model.addEventListener("change", changeModel);
@@ -597,6 +851,16 @@ function requestDraw() {
   });
 }
 
+function setZoom(step) {
+  zoomStep = Math.max(zoomLimits.min, Math.min(zoomLimits.max, step));
+  syncZoom();
+  requestDraw();
+}
+
+zoomIn.addEventListener("click", () => setZoom(zoomStep + 1));
+zoomOut.addEventListener("click", () => setZoom(zoomStep - 1));
+resetZoom.addEventListener("click", () => setZoom(0));
+
 function rotate(yaw, elevation) {
   camera.yaw = (camera.yaw + yaw) % (2 * Math.PI);
   camera.elevation = Math.max(-1.43, Math.min(1.43, camera.elevation + elevation));
@@ -630,6 +894,7 @@ chart.addEventListener("keydown", (event) => {
 });
 byId("reset-camera").addEventListener("click", resetCamera);
 new ResizeObserver(requestDraw).observe(chart);
+syncGraphics();
 syncSlider();
 syncControls();
 schedule(0);

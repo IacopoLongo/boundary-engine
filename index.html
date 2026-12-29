@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="style.css">
   <script defer src="engine.js"></script>
   <script defer src="formulas.js"></script>
+  <script defer src="equations.js"></script>
   <script defer src="shared-systems.js"></script>
   <script defer src="presets.js"></script>
   <script defer src="fronts.js"></script>
@@ -22,8 +23,13 @@
       <h1>Boundary Engine</h1>
       <p>Planar differential inclusions with bounded additive noise</p>
     </div>
-    <div class="equation" aria-label="x dot belongs to f of t and x plus rho times the closed unit ball">
-      ẋ ∈ f(t, x) + ρ B̄₁(0)
+    <div class="equation">
+      <math aria-label="x prime belongs to f of t and x plus rho times the closed unit ball">
+        <msup><mi>𝐱</mi><mo>′</mo></msup><mo>∈</mo><mi>f</mi>
+        <mrow><mo stretchy="false">(</mo><mi>t</mi><mo>,</mo><mi>𝐱</mi><mo stretchy="false">)</mo></mrow>
+        <mo>+</mo><mi>ρ</mi><msub><mover><mi>B</mi><mo>¯</mo></mover><mn>1</mn></msub>
+        <mrow><mo stretchy="false">(</mo><mn>0</mn><mo stretchy="false">)</mo></mrow>
+      </math>
     </div>
   </header>
 
@@ -46,10 +52,7 @@
         </select>
       </label>
 
-      <fieldset id="preset-details" hidden>
-        <legend>Drift equations</legend>
-        <div class="preset-equations"><code id="preset-dx1"></code><code id="preset-dx2"></code></div>
-        <p id="preset-description" class="model-formula"></p>
+      <div id="preset-details" hidden>
         <label class="field">Dynamics to display
           <select id="catalog-direction">
             <option value="forward">Forward · inflated attractor</option>
@@ -57,19 +60,7 @@
             <option value="reverse">Time-reversed · inflated repeller</option>
           </select>
         </label>
-      </fieldset>
-
-      <fieldset id="example-fields" hidden>
-        <legend>Observation time</legend>
-        <label class="field"><span class="sr-only">Observation time t</span>
-          <input id="time" type="number" step="any" value="20">
-        </label>
-        <div id="published-times" class="shortcuts" aria-label="Published sections">
-          <button type="button" data-time="-20">A · −20</button>
-          <button type="button" data-time="0">B · 0</button>
-          <button type="button" data-time="20">C · 20</button>
-        </div>
-      </fieldset>
+      </div>
 
       <fieldset id="matrix-fields" hidden>
         <legend>Coefficient matrix L</legend>
@@ -83,7 +74,6 @@
 
       <fieldset id="radial-fields" hidden>
         <legend>Saddle-node of cycles</legend>
-        <p class="model-formula">f(x) = [μ − (‖x‖² − 1)²]x + ωJx</p>
         <label class="field">Bifurcation parameter μ
           <input id="mu" type="number" step="any" value="0.6">
         </label>
@@ -104,24 +94,57 @@
       <label class="field slider-field">Noise radius slider
         <input id="rho-slider" type="range" min="-3" max="1" step="any" value="0">
       </label>
-      <label class="field" id="history-field">History length H
-        <input id="history" type="number" step="any" value="10">
-      </label>
-      <fieldset id="interval-fields">
-        <legend>Time interval</legend>
-        <div class="interval">
-          <label class="field">Start <input id="time-start" type="number" step="any" value="-20"></label>
-          <label class="field">End <input id="time-end" type="number" step="any" value="20"></label>
-        </div>
-        <label class="field slider-field time-resolution">Time resolution
-          <input id="time-resolution" type="range" aria-describedby="resolution-details">
-        </label>
-        <output id="resolution-details" class="resolution-details" for="time-resolution time-start time-end"></output>
-      </fieldset>
       <div id="compare-controls" class="shortcuts compare-controls" hidden>
         <button id="pin" type="button" disabled>Pin current</button>
         <button id="unpin" type="button" disabled>Clear pin</button>
       </div>
+      <details class="settings-panel" id="integration-panel">
+        <summary>Integration and diagnostics</summary>
+        <div class="settings-body">
+          <label class="field" id="history-field">History length H
+            <input id="history" type="number" step="any" value="10">
+          </label>
+          <fieldset id="example-fields" hidden>
+            <legend>Observation time</legend>
+            <label class="field"><span class="sr-only">Observation time t</span>
+              <input id="time" type="number" step="any" value="20">
+            </label>
+            <div id="published-times" class="shortcuts" aria-label="Published sections">
+              <button type="button" data-time="-20">A · −20</button>
+              <button type="button" data-time="0">B · 0</button>
+              <button type="button" data-time="20">C · 20</button>
+            </div>
+          </fieldset>
+          <fieldset id="interval-fields">
+            <legend>Time interval</legend>
+            <div class="interval">
+              <label class="field">Start <input id="time-start" type="number" step="any" value="-20"></label>
+              <label class="field">End <input id="time-end" type="number" step="any" value="20"></label>
+            </div>
+            <label class="field slider-field time-resolution">Time resolution
+              <input id="time-resolution" type="range" aria-describedby="resolution-details">
+            </label>
+            <output id="resolution-details" class="resolution-details" for="time-resolution time-start time-end"></output>
+          </fieldset>
+          <dl id="diagnostics" class="diagnostics"></dl>
+        </div>
+      </details>
+      <details class="settings-panel" id="graphics-panel">
+        <summary>Graphics</summary>
+        <div class="settings-body">
+          <label class="color-field" id="forward-color-control">Forward boundary <input id="forward-color" type="color" value="#2d9172"></label>
+          <label class="color-field" id="secondary-color-control" hidden>Additional forward set <input id="secondary-color" type="color" value="#ba753b"></label>
+          <label class="color-field" id="reverse-color-control" hidden>Reversed boundary <input id="reverse-color" type="color" value="#326ac5"></label>
+          <fieldset id="surface-opacity-control" class="opacity-fields" hidden>
+            <legend>Surface opacity</legend>
+            <div id="surface-opacity-sliders"></div>
+          </fieldset>
+          <label class="checkbox-field">
+            <input id="show-grid" type="checkbox" checked aria-controls="chart"> Show grid
+          </label>
+          <button id="reset-graphics" type="button">Reset graphics</button>
+        </div>
+      </details>
     </form>
 
     <section class="view" aria-labelledby="plot-title">
@@ -133,12 +156,13 @@
             <button type="button" data-view="2d" aria-pressed="false">2D</button>
             <button type="button" data-view="3d" aria-pressed="true">3D</button>
           </div>
+          <button id="toggle-equations" type="button" aria-expanded="false" aria-controls="equation-panel">Equations</button>
         </div>
       </div>
       <p id="subtitle" class="subtitle"></p>
       <div class="plot-overlays">
         <label class="checkbox-field">
-          <input id="show-deterministic" type="checkbox" checked aria-controls="chart legend"> Show deterministic sets (ρ = 0)
+          <input id="show-deterministic" type="checkbox" checked aria-controls="chart legend"> Show deterministic sets
         </label>
         <label id="boundary-lines-control" class="checkbox-field">
           <input id="show-boundary-lines" type="checkbox" aria-controls="chart"> Show boundary lines
@@ -146,14 +170,33 @@
       </div>
       <div class="plot" id="plot-frame" data-view="3d">
         <canvas id="chart" role="img" aria-label="Attractor boundary surface in x₁, x₂ and t" aria-describedby="subtitle camera-help"></canvas>
+        <section id="equation-panel" class="equation-panel" tabindex="0" aria-label="Drift equations" aria-description="Use the arrow keys to move the box." hidden>
+          <button id="close-equations" class="close-equations" type="button" aria-label="Close equations">×</button>
+          <div class="equation-content">
+            <div class="preset-equations">
+              <div id="preset-dx1" tabindex="0" role="group" aria-label="First drift equation"></div>
+              <div id="preset-dx2" tabindex="0" role="group" aria-label="Second drift equation"></div>
+              <div id="compact-matrix" class="compact-matrix" tabindex="0" role="group" aria-label="Coefficient matrix entries"></div>
+              <div id="equation-definitions" tabindex="0" role="group" aria-label="Definitions" hidden></div>
+            </div>
+            <p id="preset-description" class="model-formula" hidden></p>
+          </div>
+        </section>
       </div>
-      <div class="camera-controls" id="camera-controls">
-        <p id="camera-help">Drag or use the arrow keys to rotate.</p>
-        <button id="reset-camera" type="button">Reset rotation</button>
+      <div class="plot-tools">
+        <div class="zoom-controls" role="group" aria-label="Plot zoom">
+          <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out">−</button>
+          <output id="zoom-level" aria-live="polite" aria-label="Zoom level">100%</output>
+          <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in">+</button>
+          <button id="reset-zoom" type="button">Reset zoom</button>
+        </div>
+        <div class="camera-controls" id="camera-controls">
+          <p id="camera-help">Drag or use the arrow keys to rotate.</p>
+          <button id="reset-camera" type="button">Reset rotation</button>
+        </div>
       </div>
       <div id="legend" class="legend"></div>
       <p id="explanation" class="explanation"></p>
-      <dl id="diagnostics" class="diagnostics"></dl>
     </section>
   </main>
   <main id="systems-screen" class="system-library" hidden>
@@ -162,10 +205,10 @@
       <label class="field">System name
         <input id="system-name" maxlength="80" autocomplete="off" placeholder="Rotating contraction">
       </label>
-      <label class="field">ẋ₁
+      <label class="field">x₁′
         <textarea id="dx1" maxlength="512" rows="2" spellcheck="false" placeholder="-2*x1 + x2"></textarea>
       </label>
-      <label class="field">ẋ₂
+      <label class="field">x₂′
         <textarea id="dx2" maxlength="512" rows="2" spellcheck="false" placeholder="-x1 - 2*x2"></textarea>
       </label>
       <details class="formula-help">

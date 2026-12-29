@@ -141,7 +141,10 @@
     const step = history / steps;
     let transition = [1, 0, 0, 1];
     let left = coefficient(time);
-    const normals = Array.from({ length: directions }, (_, i) => {
+    // The control ball and its linear images are centrally symmetric.
+    const paired = directions % 2 === 0;
+    const count = paired ? directions / 2 : directions;
+    const normals = Array.from({ length: count }, (_, i) => {
       const angle = 2 * Math.PI * i / directions;
       return [Math.cos(angle), Math.sin(angle)];
     });
@@ -149,7 +152,7 @@
     for (let j = 0; j <= steps; j++) {
       const [a, b, c, d] = transition;
       const weight = j === 0 || j === steps ? 1 : j % 2 === 0 ? 2 : 4;
-      for (let i = 0; i < directions; i++) {
+      for (let i = 0; i < count; i++) {
         const [nx, ny] = normals[i];
         const px = a * nx + c * ny;
         const py = b * nx + d * ny;
@@ -164,7 +167,8 @@
       transition = transitionStep(transition, left, middle, right, step);
       left = right;
     }
-    return points.map(([x, y]) => [x * step / 3, y * step / 3]);
+    const scaled = points.map(([x, y]) => [x * step / 3, y * step / 3]);
+    return paired ? scaled.concat(scaled.map(([x, y]) => [-x, -y])) : scaled;
   }
 
   function maxDifference(a, b) {

@@ -63,13 +63,75 @@ legend { padding: 0; margin-bottom: .35rem; }
 .resolution-details { display: block; color: var(--muted); font-size: .8rem; }
 .radial-reversed-preset { width: 100%; margin-top: .35rem; }
 .checkbox-field { display: flex; align-items: center; gap: .38rem; font-size: .85rem; margin-top: .55rem; }
-.plot-overlays { display: flex; flex-wrap: wrap; gap: 0 1.15rem; margin-bottom: .65rem; }
+.plot-overlays { display: flex; flex-wrap: wrap; gap: 0 1.15rem; }
 .checkbox-field input { width: auto; margin: 0; accent-color: #265bb2; }
 .checkbox-field:has(:disabled) { color: var(--muted); }
-.model-formula { margin: 0 0 .7rem; font: .9rem Georgia, serif; color: var(--muted); }
-.preset-equations { display: grid; gap: .3rem; padding: .5rem; border-radius: .35rem; background: var(--paper); }
-.preset-equations code { font-size: .79rem; white-space: pre-wrap; overflow-wrap: anywhere; }
-#preset-description { margin: .45rem 0 0; }
+.settings-panel { margin-top: .65rem; border-top: 1px solid var(--edge); }
+.settings-panel summary { cursor: pointer; color: var(--accent-dark); font-size: .9rem; font-weight: 650; padding: .65rem 0 .2rem; }
+.settings-body { padding: .65rem 0 .15rem; }
+.settings-body > :last-child { margin-bottom: 0; }
+.color-field { display: flex; justify-content: space-between; align-items: center; gap: .4rem; margin: 0 0 .5rem; font-size: .84rem; }
+.color-field input { width: 2.45rem; height: 1.75rem; padding: .12rem .2rem; cursor: pointer; }
+.opacity-fields { margin-top: .8rem; }
+.opacity-fields .field { margin-bottom: .55rem; }
+.opacity-fields .field > span { display: flex; justify-content: space-between; gap: .4rem; }
+.opacity-fields output { flex-shrink: 0; }
+#reset-graphics { margin-top: .75rem; }
+.equation-panel {
+  position: absolute;
+  inset: .65rem auto auto .65rem;
+  display: flex;
+  flex-direction: column;
+  inline-size: max-content;
+  max-inline-size: min(36rem, calc(100% - 1.3rem));
+  max-block-size: calc(100% - 1.3rem);
+  border: 1px solid rgb(50 81 70 / .3);
+  border-radius: .4rem;
+  background: rgb(255 255 255 / .25);
+  color: #152823;
+  text-shadow: 0 0 2px white, 0 0 4px white, 0 0 6px white;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.equation-panel:active { cursor: grabbing; }
+.equation-panel:focus-visible { outline: 2px solid #0b7658; outline-offset: -2px; }
+.equation-panel .close-equations {
+  flex: none;
+  align-self: flex-end;
+  inline-size: 1.65rem;
+  block-size: 1.65rem;
+  margin: .1rem .1rem 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 1.2rem;
+  line-height: 1;
+}
+.equation-panel .close-equations:hover { background: rgb(255 255 255 / .65); }
+.equation-panel .close-equations:focus-visible { outline-offset: -2px; }
+.equation-content { overflow-y: auto; padding: .2rem .35rem .35rem; }
+.preset-equations { display: grid; grid-template-columns: minmax(0, 1fr); gap: .15rem; }
+.preset-equations > div {
+  justify-self: start;
+  max-inline-size: 100%;
+  overflow-x: auto;
+  padding: .15rem .1rem;
+  text-align: left;
+}
+.preset-equations > div:focus-visible { outline: 2px solid #0b7658; outline-offset: -2px; }
+.preset-equations math { font-size: 1.02rem; white-space: nowrap; }
+.preset-equations .compact-matrix { display: none; }
+.equation-panel #equation-definitions, .equation-panel .compact-matrix { row-gap: .3rem; }
+.equation-panel #equation-definitions:not([hidden]) { display: grid; justify-items: start; }
+@container (max-width: 470px) {
+  .equation-panel[data-matrix="true"] #preset-dx2 { display: none; }
+  .equation-panel[data-matrix="true"] .compact-matrix { display: grid; justify-items: start; }
+}
+@container (max-width: 340px) {
+  .preset-equations math { font-size: .94rem; }
+}
+.model-formula { margin-top: .25rem; font: .84rem/1.35 Georgia, serif; }
 .shortcuts { display: flex; gap: .35rem; }
 .shortcuts button { flex: 1; padding-inline: .25rem; }
 .compare-controls { margin-top: .55rem; }
@@ -89,7 +151,8 @@ button:disabled { cursor: default; opacity: .5; }
 .primary { width: 100%; margin-top: .35rem; padding: .55rem; background: var(--accent); border-color: var(--accent); color: white; }
 .primary:hover { background: var(--accent-dark); }
 .view-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem 1rem; }
-.view-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .7rem; }
+.view-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .7rem; margin-inline-start: auto; }
+#toggle-equations[aria-expanded="true"] { border-color: var(--accent); background: #dcefe5; }
 .view-toggle { display: inline-flex; gap: .15rem; border: 1px solid var(--edge); border-radius: .35rem; padding: .12rem; }
 .view-toggle button { padding: .2rem .55rem; border-color: transparent; background: transparent; }
 .view-toggle button[aria-pressed="true"] { border-color: transparent; background: #dcefe5; }
@@ -108,34 +171,36 @@ button:disabled { cursor: default; opacity: .5; }
   color: #70470a;
 }
 .subtitle { min-height: 1.5em; font-size: .91rem; }
-.plot { height: clamp(18rem, 49vh, 37rem); margin-top: .85rem; border: 1px solid #d5e0da; border-radius: .45rem; overflow: hidden; background: #fbfdfb; }
+.plot { position: relative; container-type: inline-size; height: clamp(18rem, 49vh, 37rem); margin-top: .85rem; border: 1px solid #d5e0da; border-radius: .45rem; overflow: hidden; background: #fbfdfb; }
 canvas { display: block; width: 100%; height: 100%; }
 .plot[data-view="3d"] canvas { cursor: grab; touch-action: none; }
 .plot[data-view="3d"] canvas:active { cursor: grabbing; }
-.camera-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .8rem; margin-top: .6rem; }
+.plot-tools { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem 1rem; margin-top: .6rem; }
+.camera-controls, .zoom-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem; }
 .camera-controls p { color: var(--muted); font-size: .83rem; }
-.camera-controls button { padding: .2rem .55rem; }
+.plot-tools button { padding: .2rem .55rem; }
+.zoom-controls output { min-width: 3.2em; text-align: center; font-size: .83rem; font-variant-numeric: tabular-nums; }
 .legend { display: flex; flex-wrap: wrap; gap: .3rem 1.4rem; margin-top: .55rem; color: var(--muted); font-size: .83rem; }
 .legend span { display: inline-flex; gap: .45rem; align-items: center; }
-.legend i { display: block; width: 1.2rem; border-top: 2px solid var(--accent); }
+.legend i { display: block; width: 1.2rem; border-top: 2px solid var(--forward-color, var(--accent)); }
 .legend i[data-style="reference"] { border-color: #342c40; border-top-style: dashed; }
 #status[data-kind="estimated"] { background: #e8eef8; color: #295578; }
 .legend i[data-style="pinned"] { border-color: #82569a; border-top-style: dashed; }
-.legend i[data-style="inner"] { border-color: #985316; }
-.legend i[data-style="reversed"], .legend i[data-style="reversed-surface"] { border-color: #265bb2; }
+.legend i[data-style="inner"] { border-color: var(--secondary-color, #ba753b); }
+.legend i[data-style="reversed"], .legend i[data-style="reversed-surface"] { border-color: var(--reverse-color, #326ac5); }
 .legend i[data-style="reversed"] { border-top-style: dashed; }
 .explanation { margin-top: .85rem; font-size: .92rem; }
 .diagnostics {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
-  gap: .65rem .85rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .65rem;
   margin: .95rem 0 0;
   padding-top: .8rem;
   border-top: 1px solid var(--edge);
 }
 .diagnostics:empty { display: none; }
 .diagnostics dt { color: var(--muted); font-size: .8rem; }
-.diagnostics dd { margin: .04rem 0 0; font-size: .94rem; font-variant-numeric: tabular-nums; }
+.diagnostics dd { margin: .04rem 0 0; font-size: .94rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 footer { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; margin: 1.1rem 0 .1rem; font-size: .85rem; }
 a { color: var(--accent-dark); text-underline-offset: .15em; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

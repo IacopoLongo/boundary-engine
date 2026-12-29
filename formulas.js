@@ -80,7 +80,24 @@
     }));
   }
 
-  function parseFormula(source) {
+  const arithmetic = {
+    number: text => constant(literal(text)),
+    symbol(word) {
+      if (word === "x1") return [ZERO, ONE, ZERO];
+      if (word === "x2") return [ZERO, ZERO, ONE];
+      if (word === "t" || word === "pi" || word === "e") return null;
+      throw new SyntaxError(`Unexpected token "${word}".`);
+    },
+    call(word) {
+      if (!functions.has(word)) throw new SyntaxError(`Unexpected token "${word}".`);
+      return null;
+    },
+    group: value => value,
+    unary: (op, value) => op === "-" ? scale(value, [-1n, 1n]) : value,
+    binary: combine,
+  };
+
+  function parseFormula(source, output = arithmetic) {
     if (typeof source !== "string" || !source.trim() || source.length > 512) {
       throw new RangeError("Enter a formula of 1–512 characters.");
     }
@@ -113,29 +130,25 @@
       if (accept("(")) {
         const value = expression();
         expect(")");
-        return value;
+        return output.group(value);
       }
       const word = token;
       if (!word) throw new SyntaxError("The expression ends early.");
       next();
-      if (/^[.\d]/.test(word)) return constant(literal(word));
-      if (word === "x1") return [ZERO, ONE, ZERO];
-      if (word === "x2") return [ZERO, ZERO, ONE];
-      if (word === "t" || word === "pi" || word === "e") return null;
-      if (functions.has(word)) {
-        expect("(");
-        expression();
+      if (/^[.\d]/.test(word)) return output.number(word);
+      if (/^[a-z]/.test(word) && accept("(")) {
+        const argument = expression();
         expect(")");
-        return null;
+        return output.call(word, argument);
       }
-      throw new SyntaxError(`Unexpected token "${word}".`);
+      return output.symbol(word);
     }
 
     function unary() {
-      if (accept("+")) return unary();
-      if (accept("-")) return scale(unary(), [-1n, 1n]);
+      if (accept("+")) return output.unary("+", unary());
+      if (accept("-")) return output.unary("-", unary());
       const value = primary();
-      return accept("^") ? combine("^", value, unary()) : value;
+      return accept("^") ? output.binary("^", value, unary()) : value;
     }
 
     function product() {
@@ -143,7 +156,7 @@
       while (token === "*" || token === "/") {
         const op = token;
         next();
-        value = combine(op, value, unary());
+        value = output.binary(op, value, unary());
       }
       return value;
     }
@@ -153,7 +166,7 @@
       while (token === "+" || token === "-") {
         const op = token;
         next();
-        value = combine(op, value, product());
+        value = output.binary(op, value, product());
       }
       return value;
     }
@@ -174,7 +187,7 @@
       try {
         return parseFormula(source);
       } catch (error) {
-        throw new SyntaxError(`ẋ${i + 1}: ${error.message}`);
+        throw new SyntaxError(`x${"₁₂"[i]}′: ${error.message}`);
       }
     });
     const entries = rows.every(row => row && row[0][0] === 0n)
@@ -183,5 +196,5 @@
     return { name: input.name.trim(), dx1: input.dx1.trim(), dx2: input.dx2.trim(), entries };
   }
 
-  Object.assign(exports, { validateSystem });
+  Object.assign(exports, { parseFormula, validateSystem });
 })(typeof module === "object" ? module.exports : (globalThis.SystemFormulas = {}));
